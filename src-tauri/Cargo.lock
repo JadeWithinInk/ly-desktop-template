@@ -1672,7 +1672,7 @@ dependencies = [
 [[package]]
 name = "grantmint-license-protocol"
 version = "0.1.0"
-source = "git+https://github.com/liangyuR/grantmint.git?rev=7183c40960853a32cb176be2ccb46c7aa75b50fc#7183c40960853a32cb176be2ccb46c7aa75b50fc"
+source = "git+https://github.com/JadeWithinInk/grantmint.git?rev=7183c40960853a32cb176be2ccb46c7aa75b50fc#7183c40960853a32cb176be2ccb46c7aa75b50fc"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1684,7 +1684,7 @@ dependencies = [
 [[package]]
 name = "grantmint-offline"
 version = "0.1.0"
-source = "git+https://github.com/liangyuR/grantmint.git?rev=7183c40960853a32cb176be2ccb46c7aa75b50fc#7183c40960853a32cb176be2ccb46c7aa75b50fc"
+source = "git+https://github.com/JadeWithinInk/grantmint.git?rev=7183c40960853a32cb176be2ccb46c7aa75b50fc#7183c40960853a32cb176be2ccb46c7aa75b50fc"
 dependencies = [
  "base64 0.22.1",
  "chrono",
