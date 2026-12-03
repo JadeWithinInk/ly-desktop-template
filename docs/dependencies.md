@@ -18,7 +18,7 @@ Windows 原生构建还需要 MSVC C++ 生成工具和 Windows SDK，桌面运�
 
 | 用途 | 包与版本 |
 | --- | --- |
-| 界面 | `react` 19.3.1、`react-dom` 19.3.1、[qing-steel 0.11.2 发布包](https://github.com/liangyuR/qing-steel/releases/download/v0.11.2/qing-steel-0.11.2.tgz) |
+| 界面 | `react` 19.3.1、`react-dom` 19.3.1、[qing-steel 0.11.2 发布包](https://github.com/JadeWithinInk/qing-steel/releases/download/v0.11.2/qing-steel-0.11.2.tgz) |
 | 导航、图标 | `react-router-dom` 7.18.6、`lucide-react` 1.78.0 |
 | 桌面调用、检查与安装更新 | `@tauri-apps/api` 2.12.5（更新操作通过 Rust 命令调用插件） |
 | 开发与构建 | `@tauri-apps/cli` 2.12.6、`typescript` 7.0.2、`vite` 8.3.8、`@vitejs/plugin-react` 6.3.0 |
@@ -42,7 +42,7 @@ Windows 原生构建还需要 MSVC C++ 生成工具和 Windows SDK，桌面运�
 
 ## 授权 SDK
 
-`grantmint-offline` 暂无稳定发布。首版沿用 GlueSight 授权客户端已验收的 Git 修订 `7183c40960853a32cb176be2ccb46c7aa75b50fc`。源码清单中的 `0.1.0` 是包内版本。该 SDK 自身的密码学依赖遵循其 Cargo 清单。[SDK 源码清单](https://github.com/liangyuR/grantmint/blob/7183c40960853a32cb176be2ccb46c7aa75b50fc/verifiers/rust/Cargo.toml)
+`grantmint-offline` 暂无稳定发布。首版沿用 GlueSight 授权客户端已验收的 Git 修订 `7183c40960853a32cb176be2ccb46c7aa75b50fc`。源码清单中的 `0.1.0` 是包内版本。该 SDK 自身的密码学依赖遵循其 Cargo 清单。[SDK 源码清单](https://github.com/JadeWithinInk/grantmint/blob/7183c40960853a32cb176be2ccb46c7aa75b50fc/verifiers/rust/Cargo.toml)
 
 ## 版本与构建
 
