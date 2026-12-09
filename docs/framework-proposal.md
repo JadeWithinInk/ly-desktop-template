@@ -66,7 +66,7 @@
 
 模板交付桌面授权客户端、配置样例和接入说明。派生产品配置服务地址、对应应用的 UUID 和验签公钥即可接入。现场用户使用激活凭据为本机办理授权。应用 UUID 标识产品，同一产品的各安装实例共用该 UUID，各设备分别激活。新应用未配置服务时正常启动，授权页显示“待配置”。
 
-首版纳入应用级软件授权。协议沿用已做过 Windows 本地验收的 Grantmint v2 设备挑战与离线证书。GlueSight 的早期设计记录了业务规则，后续草稿实现给出了实际使用的 SDK 和协议。服务端语言可以独立选择，协议和测试向量是客户端的接入依据。[早期设计](https://github.com/liangyuR/ly-gluesight/blob/432119ad1e88041ee33cce4b06caf2e6308f5e5a/docs/architecture/software-licensing.md) · [v2 实现参考](https://github.com/liangyuR/ly-gluesight/pull/314)
+首版纳入应用级软件授权。协议沿用已做过 Windows 本地验收的 Grantmint v2 设备挑战与离线证书。GlueSight 的早期设计记录了业务规则，后续草稿实现给出了实际使用的 SDK 和协议。服务端语言可以独立选择，协议和测试向量是客户端的接入依据。[早期设计](https://github.com/STL-TECHNOLOGY/gluesight/blob/432119ad1e88041ee33cce4b06caf2e6308f5e5a/docs/architecture/software-licensing.md) · [v2 实现参考](https://github.com/STL-TECHNOLOGY/gluesight/pull/314)
 
 - **统一管理。** 管理员按产品和客户签发激活凭据、设置到期日期、查看设备绑定、延期或处理换机，变更留审计记录。一份授权绑定一个产品和一台设备。离线设备上已签发的有效证书可以用至原截止时间，后台操作的生效时间应对管理员可见。
 - **密钥归属。** 签发私钥由服务端保管。各应用配置自己的 UUID、服务地址和受信公钥，按密钥标识支持轮换。设备私钥由客户端在本机生成，Windows 使用当前用户的 DPAPI 保护私钥、证书与校验状态。模板只提供配置样例，激活凭据、设备私钥和签发私钥均排除在日志、诊断包和项目导出之外。
