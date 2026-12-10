@@ -4,6 +4,7 @@ import { FileText } from "lucide-react";
 import { Failure, PageHeading } from "../app/common";
 import { useApp } from "../app/state";
 import { call, desktop, errorText } from "../desktop";
+import { DiagnosticsCard } from "./DiagnosticsCard";
 
 export function AboutPage() {
   const { info, update } = useApp();
@@ -65,6 +66,7 @@ export function AboutPage() {
           打开当前日志
         </Button>
       </Card>
+      <DiagnosticsCard />
       <Card title="在线更新">
         <Text as="p">
           {update.value?.status === "available"

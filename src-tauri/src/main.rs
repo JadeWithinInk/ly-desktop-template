@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod crash;
+mod diagnostics;
 mod example_note;
 mod example_settings;
 mod licensing;
@@ -77,6 +79,11 @@ fn run() -> tauri::Result<()> {
             if let Err(e) = tauri::async_runtime::block_on(server.restore(&preferences)) {
                 tracing::warn!(reason=%e,"无法恢复 MCP 监听");
             }
+            app.manage(
+                diagnostics::Registry::default()
+                    .module(example_note::NoteDiagnostics(projects.clone()))
+                    .build()?,
+            );
             app.manage(server);
             app.manage(preferences);
             app.manage(projects);
@@ -109,6 +116,8 @@ fn run() -> tauri::Result<()> {
             settings::module_settings_get,
             settings::module_settings_set,
             logging::open_current_log,
+            crash::log_frontend_error,
+            diagnostics::diagnostics_export,
             mcp::mcp_status,
             mcp::mcp_configure,
             updates::update_check,
@@ -131,11 +140,11 @@ fn run() -> tauri::Result<()> {
 }
 
 fn main() {
-    if let Err(e) = run() {
-        eprintln!("启动失败：{e}");
+    if let Err(failure) = crash::guard(|| run().map_err(|e| e.to_string())) {
+        eprintln!("{}：{}", failure.title, failure.message);
         rfd::MessageDialog::new()
-            .set_title("无法启动应用")
-            .set_description(e.to_string())
+            .set_title(failure.title)
+            .set_description(failure.message)
             .set_level(rfd::MessageLevel::Error)
             .show();
         std::process::exit(1);

@@ -35,7 +35,7 @@ Windows 原生构建还需要 MSVC C++ 生成工具和 Windows SDK，桌面运�
 | 桌面运行与构建 | `tauri` 2.12.7、`tauri-build` 2.7.6（构建依赖） |
 | 在线更新、打开当前日志 | `tauri-plugin-updater` 2.14.1、`tauri-plugin-opener` 2.7.3 |
 | 配置与项目清单 | `serde` 1.0.229、`serde_json` 1.0.154、`uuid` 1.29.3 |
-| 项目包、完整性校验、文件选择 | `zip` 9.8.1、`sha2` 0.11.1、`rfd` 0.18.0 |
+| 项目包与诊断包、完整性校验、文件选择 | `zip` 9.8.1、`sha2` 0.11.1、`rfd` 0.18.0 |
 | 运行日志、文本格式、按日期或大小分卷 | `tracing` 0.1.44、`tracing-subscriber` 0.3.23、`flexi_logger` 0.32.0（`trc` 集成） |
 | MCP、异步运行时、本机 HTTP | `rmcp` 3.11.0、`tokio` 1.54.1、`axum` 0.8.9 |
 | 授权服务请求、Windows 设备身份与 DPAPI | `reqwest` 0.13.5、`windows-sys` 0.61.2 |

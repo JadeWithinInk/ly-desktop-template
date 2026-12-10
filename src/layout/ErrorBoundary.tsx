@@ -1,5 +1,6 @@
-import { Component, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button, Card, EmptyState } from "qing-steel";
+import { reportError } from "../app/errors";
 export class ErrorBoundary extends Component<
   { children: ReactNode },
   { error: Error | null }
@@ -7,6 +8,9 @@ export class ErrorBoundary extends Component<
   state: { error: Error | null } = { error: null };
   static getDerivedStateFromError(error: Error) {
     return { error };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    reportError("render", error, info.componentStack);
   }
   render() {
     return this.state.error ? (

@@ -24,6 +24,16 @@ export type Commands = {
     result: ModuleSettings<unknown>;
   };
   open_current_log: { result: null };
+  log_frontend_error: {
+    args: {
+      kind: "render" | "error" | "rejection";
+      message: string;
+      stack: string | null;
+      route: string | null;
+    };
+    result: null;
+  };
+  diagnostics_export: { result: string | null };
   mcp_status: { result: Mcp };
   mcp_configure: { args: { enabled: boolean; port: number }; result: Mcp };
   update_check: { result: Update };
