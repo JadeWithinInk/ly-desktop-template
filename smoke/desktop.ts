@@ -6,6 +6,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -126,7 +127,7 @@ $target = [uint32]$env:SMOKE_PID
 `;
 
 function windows(pid: number, close: boolean) {
-  const env = { ...process.env, SMOKE_PID: String(pid) };
+  const env: NodeJS.ProcessEnv = { ...process.env, SMOKE_PID: String(pid) };
   if (close) env.SMOKE_CLOSE = "1";
   return execFileSync(
     "powershell.exe",
@@ -171,7 +172,7 @@ export class Workspace {
   readonly dataDir: string;
   private readonly webviewDir: string;
   private readonly apps: DesktopApp[] = [];
-  private readonly others: ChildProcess[] = [];
+  private readonly others: { child: ChildProcess; output: string[] }[] = [];
 
   constructor(readonly root: string) {
     this.dataDir = join(root, "data");
@@ -250,7 +251,7 @@ export class Workspace {
     const output: string[] = [];
     child.stdout?.on("data", (chunk) => output.push(String(chunk)));
     child.stderr?.on("data", (chunk) => output.push(String(chunk)));
-    this.others.push(child);
+    this.others.push({ child, output });
     return { child, output };
   }
 
@@ -271,26 +272,24 @@ export class Workspace {
   }
 
   async collect(testInfo: TestInfo, name: string) {
+    const save = async (file: string, body: string | Buffer) => {
+      const path = testInfo.outputPath(`${name}-${file}`);
+      writeFileSync(path, body);
+      await testInfo.attach(`${name}-${file}`, { path });
+    };
     for (const [index, app] of this.apps.entries()) {
-      if (app.running && !app.page.isClosed())
-        await testInfo
-          .attach(`${name}-窗口${index + 1}.png`, {
-            body: await app.page.screenshot().catch(() => Buffer.alloc(0)),
-            contentType: "image/png",
-          })
-          .catch(() => {});
+      if (app.running && !app.page.isClosed()) {
+        const shot = await app.page.screenshot().catch(() => null);
+        if (shot) await save(`窗口${index + 1}.png`, shot);
+      }
       if (app.output.length)
-        await testInfo.attach(`${name}-输出${index + 1}.txt`, {
-          body: app.output.join(""),
-          contentType: "text/plain",
-        });
+        await save(`输出${index + 1}.txt`, app.output.join(""));
     }
+    for (const [index, other] of this.others.entries())
+      if (other.output.length)
+        await save(`其他进程输出${index + 1}.txt`, other.output.join(""));
     const logs = this.logs();
-    if (logs)
-      await testInfo.attach(`${name}-日志.txt`, {
-        body: logs,
-        contentType: "text/plain",
-      });
+    if (logs) await save("日志.txt", logs);
   }
 
   async dispose() {
@@ -298,7 +297,7 @@ export class Workspace {
       await app.browser.close().catch(() => {});
       if (app.running) killTree(app.process.pid);
     }
-    for (const child of this.others)
+    for (const { child } of this.others)
       if (child.exitCode === null) killTree(child.pid);
     killWebviewProcesses(this.root);
     rmSync(this.root, {

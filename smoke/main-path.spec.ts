@@ -71,6 +71,7 @@ test("首次启动进入项目页；新建项目并保存备注，重启后仍�
   expect(await app.close()).toBe(0);
   app = await ws.launch();
   page = app.page;
+  expect(await windowState(page, "is_visible")).toBe(true);
   await expect(heading(page, "工作台")).toBeVisible();
   await expect(page.getByRole("combobox", { name: "当前项目" })).toContainText(
     "冒烟项目",

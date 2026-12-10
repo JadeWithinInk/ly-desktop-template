@@ -28,10 +28,13 @@ pnpm build
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features custom-protocol -- -D warnings
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+pnpm smoke
 pnpm package
 ```
 
 Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust 测试的内嵌前端资源前，先运行 `pnpm build`。
+
+`pnpm smoke` 构建调试版并在真实窗口中运行冒烟测试，数据目录经 `LY_DESKTOP_DATA_DIR` 指向临时目录，不碰本机已有的数据。各层测试的范围、冒烟测试的运行方式与扩展方法见[测试](docs/testing.md)。
 
 ## 派生新产品
 
