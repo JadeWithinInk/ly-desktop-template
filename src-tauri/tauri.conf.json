@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Ly Desktop",
         "width": 1216,
         "height": 800,

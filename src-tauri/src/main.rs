@@ -12,6 +12,7 @@ mod projects;
 mod settings;
 mod tasks;
 mod updates;
+mod window_state;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -52,6 +53,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 config.log_retention_days,
             )?);
             tracing::info!("应用启动");
+            window_state::open(app.handle(), &root)?;
             instance.listen(app.handle());
             let preferences = settings::Registry::default()
                 .module::<example_settings::ExampleSettings>()
