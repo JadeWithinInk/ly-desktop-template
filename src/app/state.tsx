@@ -11,7 +11,6 @@ import { SnackbarProvider, ThemeProvider } from "qing-steel";
 import { listen } from "@tauri-apps/api/event";
 import {
   call,
-  currentProjectChanged,
   desktop,
   errorText,
   type CommandArgs,
@@ -19,6 +18,7 @@ import {
   type CommandWith,
   type Projects,
   type Theme,
+  projectsChanged,
 } from "../desktop";
 
 const olderProjects = (next: Projects, current: Projects) =>
@@ -98,7 +98,7 @@ function useDesktopState() {
     if (!desktop) return;
     let live = true;
     let stop: (() => void) | undefined;
-    void listen<Projects>(currentProjectChanged, (event) =>
+    void listen<Projects>(projectsChanged, (event) =>
       acceptProjects(event.payload),
     )
       .then((unlisten) => {

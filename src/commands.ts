@@ -5,6 +5,7 @@ import type {
   Mcp,
   ModuleName,
   ModuleSettings,
+  PackageImport,
   Projects,
   Settings,
   Theme,
@@ -55,4 +56,5 @@ export type Commands = {
   projects_copy: { args: { id: string; name: string }; result: Projects };
   projects_import: { result: Projects };
   projects_export: { args: { id: string }; result: string | null };
+  projects_take_imported: { result: PackageImport[] };
 };

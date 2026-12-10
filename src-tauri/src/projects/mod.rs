@@ -1,18 +1,20 @@
 mod commands;
 mod context;
 mod events;
+mod launch;
 mod package;
 
 pub use commands::*;
 pub use context::ProjectContext;
 pub use events::*;
+pub use launch::*;
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -45,6 +47,7 @@ struct Inner {
     state: Mutex<Snapshot>,
     current: Mutex<Option<ProjectIdentity>>,
     changes: broadcast::Sender<CurrentProjectChange>,
+    revisions: watch::Sender<u64>,
 }
 
 fn error(message: impl Into<String>) -> io::Error {
@@ -197,6 +200,7 @@ impl Projects {
             root,
             current: Mutex::new(state.current()),
             changes: broadcast::channel(events::BACKLOG).0,
+            revisions: watch::channel(0).0,
             state: Mutex::new(state),
         })))
     }
@@ -327,9 +331,13 @@ impl Projects {
     }
 
     fn import(&self, path: &Path) -> io::Result<Snapshot> {
+        self.import_project(path).map(|(snapshot, _)| snapshot)
+    }
+
+    fn import_project(&self, path: &Path) -> io::Result<(Snapshot, Project)> {
         let staged = Staging::create(&self.0.root)?;
         let project = package::unpack(path, &staged.path)?;
-        self.install(staged, project)
+        Ok((self.install(staged, project.clone())?, project))
     }
 
     fn export(&self, id: &str, target: &Path) -> io::Result<()> {

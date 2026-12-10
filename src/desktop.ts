@@ -30,7 +30,11 @@ export type Projects = {
   activeId: string | null;
   revision: number;
 };
-export const currentProjectChanged = "projects:current-changed";
+export const projectsChanged = "projects:changed";
+export const projectsImported = "projects:imported";
+export type PackageImport =
+  | { status: "imported"; file: string; project: Project }
+  | { status: "failed"; file: string; error: string };
 export type AppInfo = {
   name: string;
   version: string;

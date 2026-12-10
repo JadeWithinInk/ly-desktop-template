@@ -211,6 +211,7 @@ where
 /// 同一数据目录的再次启动由此处理；`launch.args` 是第二个进程的启动参数（不含程序路径）。
 async fn launched(app: AppHandle, launch: Launch) -> bool {
     tracing::info!(args = ?launch.args, cwd = %launch.cwd.display(), "收到重复启动，切换到已打开的窗口");
+    crate::projects::receive_packages(&app, &launch.args, &launch.cwd);
     let (done, activated) = tokio::sync::oneshot::channel();
     let handle = app.clone();
     let queued = app.run_on_main_thread(move || {

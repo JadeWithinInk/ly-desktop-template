@@ -2,9 +2,10 @@ use super::*;
 use std::future::Future;
 use std::io::Read;
 use std::pin::pin;
+use std::sync::mpsc::{self, Receiver};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
-use tauri::Listener;
+use tauri::{Listener, Manager};
 use tempfile::tempdir;
 use tokio::sync::broadcast::error::RecvError;
 use zip::write::SimpleFileOptions;
@@ -300,24 +301,244 @@ fn failing_or_stalled_subscribers_do_not_affect_switching() {
     assert_eq!(pending(&mut stalled).len(), events::BACKLOG);
 }
 
-#[test]
-fn interface_receives_latest_snapshot_when_current_project_changes() {
-    let data = tempdir().unwrap();
-    let hub = Projects::open(data.path()).unwrap();
-    let app = tauri::test::mock_app();
-    let (sender, received) = std::sync::mpsc::channel();
-    app.listen(CURRENT_PROJECT_CHANGED, move |event| {
+fn listen(app: &tauri::App<tauri::test::MockRuntime>, event: &str) -> Receiver<String> {
+    let (sender, received) = mpsc::channel();
+    app.listen(event, move |event| {
         let _ = sender.send(event.payload().to_owned());
     });
+    received
+}
+
+fn next_json(received: &Receiver<String>) -> serde_json::Value {
+    let payload = received.recv_timeout(Duration::from_secs(5)).unwrap();
+    serde_json::from_str(&payload).unwrap()
+}
+
+#[test]
+fn interface_receives_latest_snapshot_for_every_change() {
+    let data = tempdir().unwrap();
+    let backup = tempdir().unwrap();
+    let hub = Projects::open(data.path()).unwrap();
+    let app = tauri::test::mock_app();
+    let received = listen(&app, PROJECTS_CHANGED);
     forward_changes(app.handle(), &hub);
 
     let created = hub.create("A".into(), "".into()).unwrap();
-    let payload = received.recv_timeout(Duration::from_secs(5)).unwrap();
-    let payload: serde_json::Value = serde_json::from_str(&payload).unwrap();
-    assert_eq!(payload["activeId"], created.active_id.unwrap());
+    let payload = next_json(&received);
+    let a = created.active_id.clone().unwrap();
+    assert_eq!(payload["activeId"], a);
     assert_eq!(payload["revision"], created.revision);
     assert_eq!(payload["projects"][0]["name"], "A");
 
-    hub.create("B".into(), "".into()).unwrap();
+    let second = hub.create("B".into(), "".into()).unwrap();
+    let payload = next_json(&received);
+    assert_eq!(payload["revision"], second.revision);
+    assert_eq!(payload["activeId"], a);
+    assert_eq!(payload["projects"].as_array().unwrap().len(), 2);
+
+    let pack = backup.path().join("a.lyproj");
+    hub.export(&a, &pack).unwrap();
+    let imported = hub.import(&pack).unwrap();
+    let payload = next_json(&received);
+    assert_eq!(payload["revision"], imported.revision);
+    assert!(imported.revision > second.revision);
+    assert_eq!(payload["activeId"], a);
+    assert_eq!(payload["projects"].as_array().unwrap().len(), 3);
+
+    hub.rename(&id_of(&imported, "B"), "B2".into(), "".into())
+        .unwrap();
+    assert_eq!(next_json(&received)["projects"][2]["name"], "B2");
     assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
+}
+
+fn package_type() -> PackageType {
+    PackageType {
+        extension: "lyproj".into(),
+        description: "测试项目包".into(),
+    }
+}
+
+#[test]
+fn package_type_comes_from_the_bundle_file_association() {
+    let raw = include_str!("../../tauri.conf.json");
+    let config: tauri::Config = serde_json::from_str(raw).unwrap();
+    let kind = PackageType::from_config(&config).unwrap();
+    let json: serde_json::Value = serde_json::from_str(raw).unwrap();
+    let association = &json["bundle"]["fileAssociations"][0];
+    assert_eq!(kind.extension, association["ext"][0].as_str().unwrap());
+    assert_eq!(kind.description, association["description"]);
+    assert_eq!(
+        kind.file_name("project-1"),
+        format!("project-1.{}", kind.extension)
+    );
+
+    let mut bare: serde_json::Value = json.clone();
+    bare["bundle"]
+        .as_object_mut()
+        .unwrap()
+        .remove("fileAssociations");
+    let bare: tauri::Config = serde_json::from_value(bare).unwrap();
+    assert!(PackageType::from_config(&bare).is_err());
+}
+
+#[test]
+fn launch_arguments_accept_only_existing_package_files() {
+    let cwd = tempdir().unwrap();
+    let elsewhere = tempdir().unwrap();
+    fs::write(cwd.path().join("相对 路径.lyproj"), b"").unwrap();
+    fs::write(elsewhere.path().join("UPPER.LYPROJ"), b"").unwrap();
+    fs::write(cwd.path().join("note.txt"), b"").unwrap();
+    fs::write(cwd.path().join("note.lyproj.txt"), b"").unwrap();
+    fs::create_dir(cwd.path().join("folder.lyproj")).unwrap();
+    let absolute = elsewhere.path().join("UPPER.LYPROJ");
+    let args: Vec<String> = [
+        "相对 路径.lyproj",
+        absolute.to_str().unwrap(),
+        "--flag",
+        "",
+        "note.txt",
+        "note.lyproj.txt",
+        "folder.lyproj",
+        "missing.lyproj",
+        "C:相对 路径.lyproj",
+        ".\\相对 路径.lyproj",
+        "相对 路径.lyproj",
+    ]
+    .map(String::from)
+    .to_vec();
+    let kind = package_type();
+    assert_eq!(
+        kind.select(&args, cwd.path()),
+        [cwd.path().join("相对 路径.lyproj"), absolute.clone()]
+    );
+    assert_eq!(
+        kind.select(&args, Path::new("")),
+        [absolute],
+        "工作目录未知时只接受绝对路径"
+    );
+
+    let many: Vec<String> = (0..launch::MAX_PER_LAUNCH + 3)
+        .map(|i| {
+            let name = format!("{i}.lyproj");
+            fs::write(cwd.path().join(&name), b"").unwrap();
+            name
+        })
+        .collect();
+    let selected = kind.select(&many, cwd.path());
+    assert_eq!(selected.len(), launch::MAX_PER_LAUNCH);
+    assert_eq!(selected[0], cwd.path().join("0.lyproj"));
+}
+
+#[test]
+fn launch_packages_import_as_new_projects_and_report_each_file() {
+    let data = tempdir().unwrap();
+    let cwd = tempdir().unwrap();
+    let hub = Projects::open(data.path()).unwrap();
+    let a = hub
+        .create("现有项目".into(), "".into())
+        .unwrap()
+        .active_id
+        .unwrap();
+    let original = hub.dir(&a).unwrap().join("portable/data.txt");
+    fs::write(&original, b"original").unwrap();
+    hub.export(&a, &cwd.path().join("good.lyproj")).unwrap();
+    fs::write(cwd.path().join("bad.lyproj"), b"not a zip").unwrap();
+    let before = hub.snapshot().unwrap();
+
+    let app = tauri::test::mock_app();
+    app.manage(hub.clone());
+    app.manage(Packages::new(package_type()));
+    let arrived = listen(&app, PROJECTS_IMPORTED);
+    let args = ["good.lyproj", "--ignored", "bad.lyproj"].map(String::from);
+    receive_packages(app.handle(), &args, cwd.path());
+    arrived.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    let packages = app.state::<Packages>();
+    let results = serde_json::to_value(packages.take()).unwrap();
+    assert!(packages.take().is_empty());
+    assert_eq!(results[0]["status"], "imported");
+    assert_eq!(results[0]["file"], "good.lyproj");
+    assert_eq!(results[0]["project"]["name"], "现有项目");
+    assert_eq!(results[1]["status"], "failed");
+    assert_eq!(results[1]["file"], "bad.lyproj");
+    assert!(!results[1]["error"].as_str().unwrap().is_empty());
+    assert_eq!(results.as_array().unwrap().len(), 2);
+
+    let after = hub.snapshot().unwrap();
+    let new_id = results[0]["project"]["id"].as_str().unwrap();
+    assert_ne!(new_id, a);
+    assert_eq!(after.projects.len(), 2);
+    assert_eq!(after.active_id.as_deref(), Some(a.as_str()));
+    assert_eq!(after.revision, before.revision + 1);
+    assert_eq!(fs::read(&original).unwrap(), b"original");
+    assert_eq!(
+        fs::read(hub.dir(new_id).unwrap().join("portable/data.txt")).unwrap(),
+        b"original"
+    );
+
+    receive_packages(app.handle(), &["note.txt".into()], cwd.path());
+    assert!(arrived.recv_timeout(Duration::from_millis(200)).is_err());
+}
+
+#[test]
+fn launch_package_into_empty_list_opens_it_like_other_imports() {
+    let data = tempdir().unwrap();
+    let source = tempdir().unwrap();
+    let cwd = tempdir().unwrap();
+    let origin = Projects::open(source.path()).unwrap();
+    let id = origin
+        .create("来源".into(), "".into())
+        .unwrap()
+        .active_id
+        .unwrap();
+    origin.export(&id, &cwd.path().join("only.lyproj")).unwrap();
+
+    let hub = Projects::open(data.path()).unwrap();
+    let app = tauri::test::mock_app();
+    app.manage(hub.clone());
+    app.manage(Packages::new(package_type()));
+    let arrived = listen(&app, PROJECTS_IMPORTED);
+    let path = cwd.path().join("only.lyproj");
+    receive_packages(app.handle(), &[path.display().to_string()], Path::new(""));
+    arrived.recv_timeout(Duration::from_secs(5)).unwrap();
+    let imported = hub.snapshot().unwrap();
+    assert!(imported.active_id.is_some());
+    assert_eq!(hub.current().unwrap().name, "来源");
+}
+
+#[test]
+fn concurrent_launch_imports_and_switches_keep_a_consistent_catalog() {
+    let data = tempdir().unwrap();
+    let cwd = tempdir().unwrap();
+    let hub = Projects::open(data.path()).unwrap();
+    let a = hub
+        .create("A".into(), "".into())
+        .unwrap()
+        .active_id
+        .unwrap();
+    let b = id_of(&hub.create("B".into(), "".into()).unwrap(), "B");
+    hub.export(&a, &cwd.path().join("a.lyproj")).unwrap();
+    let app = tauri::test::mock_app();
+    app.manage(hub.clone());
+    app.manage(Packages::new(package_type()));
+    let arrived = listen(&app, PROJECTS_IMPORTED);
+    let args = ["a.lyproj".to_owned()];
+    for _ in 0..4 {
+        receive_packages(app.handle(), &args, cwd.path());
+    }
+    for round in 0..10 {
+        hub.switch(if round % 2 == 0 { &b } else { &a }).unwrap();
+    }
+    for _ in 0..4 {
+        arrived.recv_timeout(Duration::from_secs(10)).unwrap();
+    }
+    let results = app.state::<Packages>().take();
+    assert_eq!(results.len(), 4);
+    let snapshot = hub.snapshot().unwrap();
+    assert_eq!(snapshot.projects.len(), 6);
+    assert_eq!(snapshot.active_id.as_deref(), Some(a.as_str()));
+    assert_eq!(snapshot.revision, 2 + 10 + 4);
+    let reopened = Projects::open(data.path()).unwrap().snapshot().unwrap();
+    assert_eq!(reopened.projects.len(), 6);
+    assert_eq!(reopened.active_id.as_deref(), Some(a.as_str()));
 }
