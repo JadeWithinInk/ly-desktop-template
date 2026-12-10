@@ -22,13 +22,13 @@ tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
 flexi_logger = { version = "=0.32.0", features = ["trc"] }
 chrono = "=0.4.45"
 rmcp = { version = "=3.11.0", features = ["transport-streamable-http-server"] }
-tokio = { version = "=1.54.1", features = ["net", "sync", "time", "rt", "macros"] }
+tokio = { version = "=1.54.1", features = ["net", "io-util", "sync", "time", "rt", "macros"] }
 tokio-util = "0.7"
 axum = "=0.8.9"
 grantmint-offline = { git = "https://github.com/JadeWithinInk/grantmint.git", rev = "7183c40960853a32cb176be2ccb46c7aa75b50fc" }
 reqwest = { version = "=0.13.5", default-features = false, features = ["blocking", "json", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-windows-sys = { version = "=0.61.2", features = ["Win32_Security_Cryptography", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_System_Com", "Win32_Foundation"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Security_Cryptography", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_System_Com", "Win32_System_RemoteDesktop", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
 
 base64 = '0.22'
 zeroize = '1'
