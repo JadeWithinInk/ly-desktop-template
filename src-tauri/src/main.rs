@@ -51,7 +51,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 log_dir.clone(),
                 config.log_retention_days,
             )?);
-            tracing::info!("应用启动");
+            tracing::info!(data_dir = %root.display(), "应用启动");
             instance.listen(app.handle());
             let preferences = settings::Registry::default()
                 .module::<example_settings::ExampleSettings>()
@@ -128,14 +128,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             projects::projects_export
         ])
         .build(tauri::generate_context!())?;
-    let root = app
-        .path()
-        .app_local_data_dir()?
-        .join(if cfg!(debug_assertions) {
-            "development"
-        } else {
-            "production"
-        });
+    let root = instance::data_dir(&app.path().app_local_data_dir()?)?;
     let acquired = tauri::async_runtime::block_on(instance::acquire(
         &app.config().identifier,
         &root,
@@ -153,6 +146,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 fn main() {
     if let Err(failure) = crash::guard(|| run().map_err(|e| e.to_string())) {
         eprintln!("{}：{}", failure.title, failure.message);
+        crash::hide_windows();
         rfd::MessageDialog::new()
             .set_title(failure.title)
             .set_description(failure.message)

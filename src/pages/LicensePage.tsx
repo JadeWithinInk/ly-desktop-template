@@ -58,7 +58,10 @@ export function LicensePage() {
           </StatusBadge>
         }
       >
-        <Failure text={license.error || error} retry={license.refresh} />
+        <Failure
+          text={license.error || error}
+          retry={license.error ? license.refresh : undefined}
+        />
         {value && (
           <>
             <Text as="p">{value.message}</Text>

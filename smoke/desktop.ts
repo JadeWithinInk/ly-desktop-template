@@ -1,0 +1,334 @@
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+  chromium,
+  expect,
+  test as base,
+  type Browser,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
+
+export const repo = resolve(import.meta.dirname, "..");
+const cargoPackage = /^name\s*=\s*"([^"]+)"/m.exec(
+  readFileSync(join(repo, "src-tauri", "Cargo.toml"), "utf8"),
+)![1];
+const targetDir = process.env.CARGO_TARGET_DIR
+  ? resolve(process.env.CARGO_TARGET_DIR)
+  : join(repo, "src-tauri", "target");
+export const appPath = join(targetDir, "debug", `${cargoPackage}.exe`);
+export const appVersion: string = JSON.parse(
+  readFileSync(join(repo, "src-tauri", "tauri.conf.json"), "utf8"),
+).version;
+
+const DATA_DIR_VARIABLE = "LY_DESKTOP_DATA_DIR";
+const STARTUP_TIMEOUT = 30_000;
+const EXIT_TIMEOUT = 15_000;
+
+const delay = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+async function until<T>(
+  probe: () => T | undefined | Promise<T | undefined>,
+  timeout: number,
+  what: string,
+): Promise<T> {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const value = await probe();
+    if (value !== undefined) return value;
+    if (Date.now() > deadline) throw new Error(`等待超时：${what}`);
+    await delay(100);
+  }
+}
+
+function exitOf(child: ChildProcess) {
+  return new Promise<number | null>((done) => {
+    if (child.exitCode !== null || child.signalCode !== null)
+      done(child.exitCode);
+    else child.once("exit", (code) => done(code));
+  });
+}
+
+function killTree(pid: number | undefined) {
+  if (pid === undefined) return;
+  try {
+    execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], {
+      stdio: "ignore",
+    });
+  } catch {
+    // 进程已退出
+  }
+}
+
+function killWebviewProcesses(marker: string) {
+  const script =
+    "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | " +
+    "Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:SMOKE_MARKER) } | " +
+    "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+  try {
+    execFileSync("powershell.exe", ["-NoProfile", "-Command", script], {
+      env: { ...process.env, SMOKE_MARKER: marker },
+      stdio: "ignore",
+    });
+  } catch {
+    // 尽力清理
+  }
+}
+
+type Invoke = (command: string, args?: object) => Promise<unknown>;
+
+export function invoke<T>(page: Page, command: string, args?: object) {
+  return page.evaluate(
+    ([command, args]) =>
+      (
+        window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } }
+      ).__TAURI_INTERNALS__.invoke(command, args),
+    [command, args] as const,
+  ) as Promise<T>;
+}
+
+export const windowState = (page: Page, query: "is_visible" | "is_minimized") =>
+  invoke<boolean>(page, `plugin:window|${query}`, { label: "main" });
+
+const WINDOW_TITLES = `
+Add-Type @"
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class SmokeWindows {
+  public delegate bool Visit(IntPtr window, IntPtr data);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(Visit visit, IntPtr data);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+}
+"@
+$target = [uint32]$env:SMOKE_PID
+[SmokeWindows]::EnumWindows({ param($window, $data)
+  $owner = [uint32]0
+  [void][SmokeWindows]::GetWindowThreadProcessId($window, [ref]$owner)
+  if ($owner -eq $target -and [SmokeWindows]::IsWindowVisible($window)) {
+    $text = New-Object System.Text.StringBuilder 256
+    [void][SmokeWindows]::GetWindowText($window, $text, 256)
+    [Console]::Out.WriteLine($text.ToString())
+    if ($env:SMOKE_CLOSE) { [void][SmokeWindows]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+  }
+  $true
+}, [IntPtr]::Zero) | Out-Null
+`;
+
+function windows(pid: number, close: boolean) {
+  const env = { ...process.env, SMOKE_PID: String(pid) };
+  if (close) env.SMOKE_CLOSE = "1";
+  return execFileSync(
+    "powershell.exe",
+    ["-NoProfile", "-Command", WINDOW_TITLES],
+    { env, encoding: "utf8" },
+  )
+    .split(/\r?\n/)
+    .filter(Boolean);
+}
+
+export const visibleWindowTitles = (pid: number) => windows(pid, false);
+export const closeWindows = (pid: number) => windows(pid, true);
+
+export class DesktopApp {
+  readonly exited: Promise<number | null>;
+  constructor(
+    readonly process: ChildProcess,
+    readonly browser: Browser,
+    readonly page: Page,
+    readonly output: string[],
+  ) {
+    this.exited = exitOf(process);
+  }
+
+  get running() {
+    return this.process.exitCode === null && this.process.signalCode === null;
+  }
+
+  async waitForExit(timeout = EXIT_TIMEOUT) {
+    const code = await Promise.race([this.exited, delay(timeout)]);
+    if (this.running) throw new Error(`应用在 ${timeout} 毫秒内没有退出`);
+    return code;
+  }
+
+  async close() {
+    await this.page.getByRole("button", { name: "关闭窗口" }).click();
+    return this.waitForExit();
+  }
+}
+
+export class Workspace {
+  readonly dataDir: string;
+  private readonly webviewDir: string;
+  private readonly apps: DesktopApp[] = [];
+  private readonly others: ChildProcess[] = [];
+
+  constructor(readonly root: string) {
+    this.dataDir = join(root, "data");
+    this.webviewDir = join(root, "webview");
+    mkdirSync(this.webviewDir, { recursive: true });
+  }
+
+  private env(debugging: boolean) {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      [DATA_DIR_VARIABLE]: this.dataDir,
+      WEBVIEW2_USER_DATA_FOLDER: this.webviewDir,
+    };
+    delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
+    if (debugging)
+      env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=0";
+    return env;
+  }
+
+  private get browserDir() {
+    return join(this.webviewDir, "EBWebView");
+  }
+
+  async launch(): Promise<DesktopApp> {
+    if (!existsSync(appPath))
+      throw new Error(`找不到 ${appPath}，请先运行 pnpm smoke 构建调试版`);
+    await until(
+      () => (existsSync(join(this.browserDir, "lockfile")) ? undefined : true),
+      EXIT_TIMEOUT,
+      "上一次启动的 WebView2 进程退出",
+    );
+    const portFile = join(this.browserDir, "DevToolsActivePort");
+    rmSync(portFile, { force: true });
+    const child = spawn(appPath, [], {
+      env: this.env(true),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const output: string[] = [];
+    child.stdout?.on("data", (chunk) => output.push(String(chunk)));
+    child.stderr?.on("data", (chunk) => output.push(String(chunk)));
+    try {
+      const port = await until(
+        () => {
+          if (child.exitCode !== null)
+            throw new Error(`应用启动后立即退出：${child.exitCode}`);
+          if (!existsSync(portFile)) return undefined;
+          return readFileSync(portFile, "utf8").split(/\r?\n/)[0] || undefined;
+        },
+        STARTUP_TIMEOUT,
+        "WebView2 调试端口",
+      );
+      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+      const page = await until(
+        () => browser.contexts()[0]?.pages()[0],
+        STARTUP_TIMEOUT,
+        "应用页面",
+      );
+      const app = new DesktopApp(child, browser, page, output);
+      this.apps.push(app);
+      await page.waitForFunction(() => "__TAURI_INTERNALS__" in window);
+      const info = await invoke<{ dataDir: string }>(page, "app_info");
+      if (resolve(info.dataDir).toLowerCase() !== this.dataDir.toLowerCase())
+        throw new Error(`应用没有使用临时数据目录：${info.dataDir}`);
+      return app;
+    } catch (error) {
+      killTree(child.pid);
+      throw error;
+    }
+  }
+
+  start() {
+    const child = spawn(appPath, [], {
+      env: this.env(false),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const output: string[] = [];
+    child.stdout?.on("data", (chunk) => output.push(String(chunk)));
+    child.stderr?.on("data", (chunk) => output.push(String(chunk)));
+    this.others.push(child);
+    return { child, output };
+  }
+
+  async launchAgain(timeout = EXIT_TIMEOUT) {
+    const { child } = this.start();
+    const code = await Promise.race([exitOf(child), delay(timeout)]);
+    if (child.exitCode === null) throw new Error("再次启动的进程没有退出");
+    return code;
+  }
+
+  logs() {
+    const dir = join(this.dataDir, "logs");
+    if (!existsSync(dir)) return "";
+    return readdirSync(dir)
+      .sort()
+      .map((name) => readFileSync(join(dir, name), "utf8"))
+      .join("\n");
+  }
+
+  async collect(testInfo: TestInfo, name: string) {
+    for (const [index, app] of this.apps.entries()) {
+      if (app.running && !app.page.isClosed())
+        await testInfo
+          .attach(`${name}-窗口${index + 1}.png`, {
+            body: await app.page.screenshot().catch(() => Buffer.alloc(0)),
+            contentType: "image/png",
+          })
+          .catch(() => {});
+      if (app.output.length)
+        await testInfo.attach(`${name}-输出${index + 1}.txt`, {
+          body: app.output.join(""),
+          contentType: "text/plain",
+        });
+    }
+    const logs = this.logs();
+    if (logs)
+      await testInfo.attach(`${name}-日志.txt`, {
+        body: logs,
+        contentType: "text/plain",
+      });
+  }
+
+  async dispose() {
+    for (const app of this.apps) {
+      await app.browser.close().catch(() => {});
+      if (app.running) killTree(app.process.pid);
+    }
+    for (const child of this.others)
+      if (child.exitCode === null) killTree(child.pid);
+    killWebviewProcesses(this.root);
+    rmSync(this.root, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 250,
+    });
+  }
+}
+
+export const test = base.extend<{
+  workspace: () => Workspace;
+}>({
+  // eslint-disable-next-line no-empty-pattern -- Playwright 要求以解构形式声明夹具依赖
+  workspace: async ({}, provide, testInfo) => {
+    const created: Workspace[] = [];
+    await provide(() => {
+      const workspace = new Workspace(
+        mkdtempSync(join(tmpdir(), "ly-desktop-smoke-")),
+      );
+      created.push(workspace);
+      return workspace;
+    });
+    const failed = testInfo.status !== testInfo.expectedStatus;
+    for (const [index, workspace] of created.entries()) {
+      if (failed) await workspace.collect(testInfo, `工作区${index + 1}`);
+      await workspace.dispose();
+    }
+  },
+});
+
+export { expect };
