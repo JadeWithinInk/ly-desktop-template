@@ -31,6 +31,7 @@ Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust
 - [前后端命令](docs/commands.md)。新增 Rust 命令后在命令表登记，前端调用的命令名、参数与返回类型由 `pnpm typecheck` 和 `pnpm check:commands` 校验。
 - [应用设置与迁移](docs/settings.md)。业务模块在设置文件中注册自己的类型化设置，旧版本文件逐级迁移。
 - [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目上下文读写随项目迁移的资源和仅限本机的数据，写法见 [example_note.rs](src-tauri/src/example_note.rs)。
+- [后台任务](docs/tasks.md)。长任务绑定启动时的项目，报告进度并支持取消，标题栏统一显示，写法见 [example_note.rs](src-tauri/src/example_note.rs) 的示例报告。
 - [软件授权](docs/licensing.md)。配置外部 Grantmint 服务后可激活和续期，授权状态通过非阻塞提示呈现。
 - [本机 MCP](docs/mcp.md)。默认关闭，设置页可启停和设置端口。空模板的工具清单为空。
 - [在线更新](docs/updating.md)。更新由产品配置，后台检查，用户决定何时安装。

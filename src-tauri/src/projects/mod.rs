@@ -291,7 +291,7 @@ impl Projects {
         Ok(self.commit(&mut state))
     }
 
-    fn delete(&self, id: &str) -> io::Result<Snapshot> {
+    pub(crate) fn delete(&self, id: &str) -> io::Result<Snapshot> {
         let mut state = self.state()?;
         let idx = state
             .projects

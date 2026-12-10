@@ -1,7 +1,16 @@
 import { useEffect, useState } from "react";
 import { FolderOpen } from "lucide-react";
-import { Button, Card, EmptyState, Stack, Text, TextArea } from "qing-steel";
+import {
+  Button,
+  Card,
+  EmptyState,
+  Progress,
+  Stack,
+  Text,
+  TextArea,
+} from "qing-steel";
 import { useApp } from "../app/state";
+import { useTasks } from "../app/tasks";
 import { Failure, PageHeading, ProjectLink } from "../app/common";
 import { call, desktop, errorText, type ExampleNote } from "../desktop";
 
@@ -83,6 +92,92 @@ function ProjectNote({ projectId }: { projectId: string }) {
   );
 }
 
+function ExampleReport({ projectId }: { projectId: string }) {
+  const { tasks, cancel } = useTasks();
+  const [report, setReport] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [starting, setStarting] = useState(false);
+  const task = tasks.find(
+    (t) => t.module === "example-note" && t.projectId === projectId,
+  );
+  const running = task?.status === "running" ? task : null;
+  const finished = task?.status === "succeeded" ? task.id : null;
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    call("example_note_read")
+      .then((loaded) => {
+        if (active && loaded?.projectId === projectId) setReport(loaded.report);
+      })
+      .catch((cause) => {
+        if (active) setError(errorText(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, finished]);
+  async function start() {
+    setStarting(true);
+    setError("");
+    try {
+      await call("example_report_start", { projectId });
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setStarting(false);
+    }
+  }
+  return (
+    <Card
+      title="示例报告"
+      description="后台分步生成报告，写入启动时所属的项目。生成中可以取消，切换到其他项目后报告仍写回原项目。"
+    >
+      <Stack direction="column" align="stretch" wrap={false}>
+        {running ? (
+          <>
+            <Progress
+              label="报告生成进度"
+              value={
+                running.progress === null
+                  ? undefined
+                  : Math.round(running.progress * 100)
+              }
+            />
+            <Text as="p" variant="label" muted>
+              {running.cancelRequested ? "正在取消…" : running.step}
+            </Text>
+          </>
+        ) : report ? (
+          <pre className="report-text">{report}</pre>
+        ) : (
+          <Text as="p" variant="label" muted>
+            尚未生成报告
+          </Text>
+        )}
+        <Failure text={error} />
+        <Stack>
+          <Button
+            variant="tonal"
+            disabled={!desktop || !!running || starting}
+            onClick={() => void start()}
+          >
+            生成报告
+          </Button>
+          {running && (
+            <Button
+              variant="text"
+              disabled={running.cancelRequested}
+              onClick={() => void cancel(running.id)}
+            >
+              取消生成
+            </Button>
+          )}
+        </Stack>
+      </Stack>
+    </Card>
+  );
+}
+
 export function ExamplePage() {
   const { active } = useApp();
   return (
@@ -104,6 +199,7 @@ export function ExamplePage() {
             <ProjectLink />
           </Card>
           <ProjectNote key={active.id} projectId={active.id} />
+          <ExampleReport key={`report-${active.id}`} projectId={active.id} />
         </>
       ) : (
         <Card>

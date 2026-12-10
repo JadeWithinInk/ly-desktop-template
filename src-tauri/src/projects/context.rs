@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug)]
 pub struct ProjectContext {
     id: String,
+    name: String,
     dir: PathBuf,
 }
 
@@ -25,6 +26,7 @@ impl Projects {
         let (project, dir) = self.source(id)?;
         Ok(ProjectContext {
             id: project.id,
+            name: project.name,
             dir,
         })
     }
@@ -33,6 +35,10 @@ impl Projects {
 impl ProjectContext {
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     pub fn portable_dir(&self, module: &str) -> io::Result<PathBuf> {

@@ -7,6 +7,7 @@ mod logging;
 mod mcp;
 mod projects;
 mod settings;
+mod tasks;
 mod updates;
 
 use serde::{Deserialize, Serialize};
@@ -73,13 +74,16 @@ fn run() -> tauri::Result<()> {
                 .open(&root)?;
             let projects = projects::Projects::open(&root)?;
             projects::forward_changes(app.handle(), &projects);
-            let server = mcp::Mcp::new(projects.clone());
+            let tasks = tasks::Tasks::new(projects.clone());
+            tasks::forward_changes(app.handle(), &tasks);
+            let server = mcp::Mcp::new(projects.clone(), tasks.clone());
             if let Err(e) = tauri::async_runtime::block_on(server.restore(&preferences)) {
                 tracing::warn!(reason=%e,"无法恢复 MCP 监听");
             }
             app.manage(server);
             app.manage(preferences);
             app.manage(projects);
+            app.manage(tasks);
             app.manage(updates::Updates::default());
             licensing::initialize(root.clone());
             let built_at = env!("APP_BUILD_SECONDS")
@@ -118,6 +122,10 @@ fn run() -> tauri::Result<()> {
             licensing::license_sync,
             example_note::example_note_read,
             example_note::example_note_write,
+            example_note::example_report_start,
+            tasks::tasks_list,
+            tasks::tasks_cancel,
+            tasks::tasks_clear,
             projects::projects_list,
             projects::projects_create,
             projects::projects_rename,
@@ -127,7 +135,9 @@ fn run() -> tauri::Result<()> {
             projects::projects_import,
             projects::projects_export
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?
+        .run(tasks::on_exit);
+    Ok(())
 }
 
 fn main() {

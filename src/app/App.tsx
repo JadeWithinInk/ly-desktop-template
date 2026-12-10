@@ -8,12 +8,14 @@ import {
   useLocation,
 } from "react-router-dom";
 import { AppProvider, useApp } from "./state";
+import { TasksProvider } from "./tasks";
 import { ActionLink } from "./common";
 import { modules } from "./modules";
 import { desktop } from "../desktop";
 import { Sidebar } from "../layout/Sidebar";
 import { Frame } from "../layout/Frame";
 import { ErrorBoundary } from "../layout/ErrorBoundary";
+import { TaskCenter } from "../layout/TaskCenter";
 import { ProjectsPage } from "../pages/ProjectsPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { LicensePage } from "../pages/LicensePage";
@@ -79,6 +81,7 @@ function Shell() {
   const contentRef = useRef<HTMLElement>(null);
   return (
     <Frame>
+      <TaskCenter />
       <div className="shell">
         <Sidebar contentRef={contentRef} />
         <main id="main-content" className="main-content" ref={contentRef}>
@@ -106,9 +109,11 @@ function Shell() {
 export default function App() {
   return (
     <AppProvider>
-      <HashRouter>
-        <Shell />
-      </HashRouter>
+      <TasksProvider>
+        <HashRouter>
+          <Shell />
+        </HashRouter>
+      </TasksProvider>
     </AppProvider>
   );
 }
