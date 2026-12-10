@@ -17,6 +17,7 @@ import {
   type AppInfo,
   type License,
   type Projects,
+  type Settings,
   type Theme,
   type Update,
 } from "../desktop";
@@ -74,7 +75,7 @@ function useDesktopState() {
     false,
     olderProjects,
   );
-  const settings = useDesktopResource<{ theme: Theme }>("get_settings");
+  const settings = useDesktopResource<Settings>("get_settings");
   const license = useDesktopResource<License>("license_status");
   const update = useDesktopResource<Update>("update_check", true);
   const info = useDesktopResource<AppInfo>("app_info");
@@ -116,7 +117,7 @@ function useDesktopState() {
   async function setTheme(next: Theme) {
     settings.accept(
       desktop
-        ? await call<{ theme: Theme }>("set_theme", { theme: next })
+        ? await call<Settings>("set_theme", { theme: next })
         : { theme: next },
     );
   }

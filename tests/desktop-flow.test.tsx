@@ -44,6 +44,8 @@ function backend(
           };
         case "get_settings":
           return { theme: "system" };
+        case "module_settings_get":
+          return { value: { pageSize: 50 }, problem: null };
         case "projects_list":
           return { projects: records, activeId: null };
         case "projects_create": {
@@ -293,4 +295,60 @@ test("标题栏窗口按钮与拖动区域分别发送窗口命令", async () =>
     expect(startDragging).toHaveBeenCalledOnce();
     expect(toggleMaximize).toHaveBeenCalledTimes(2);
   });
+});
+
+test("模块设置恢复默认时说明原因，保存成功后提示消失，保存失败时保留输入并显示原因", async () => {
+  const save = vi.fn(({ value }) => {
+    const next = value as { pageSize: number };
+    if (next.pageSize === 200) throw new Error("无法写入设置文件");
+    return { value: next, problem: null };
+  });
+  backend({
+    get_settings: () => ({
+      theme: "dark",
+      problem: "设置文件无法读取，已恢复默认值。",
+    }),
+    module_settings_get: () => ({
+      value: { pageSize: 50 },
+      problem: "此模块的设置无法读取，已恢复默认值。",
+    }),
+    module_settings_set: save,
+  });
+  window.history.replaceState(null, "", "#/settings");
+  const user = userEvent.setup();
+  render(<App />);
+  expect(await screen.findByText("设置文件无法读取，已恢复默认值。")).toBeVisible();
+  expect(
+    await screen.findByText("此模块的设置无法读取，已恢复默认值。"),
+  ).toBeVisible();
+  const field = screen.getByLabelText("每页条数");
+  expect(field).toHaveValue(50);
+  expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+
+  await user.clear(field);
+  await user.type(field, "80");
+  await user.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({
+      module: "example",
+      value: { pageSize: 80 },
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByText("此模块的设置无法读取，已恢复默认值。"),
+    ).toBeNull(),
+  );
+  expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+
+  await user.clear(field);
+  await user.type(field, "500");
+  await user.click(screen.getByRole("button", { name: "保存" }));
+  expect(await screen.findByText("无法写入设置文件")).toBeVisible();
+  expect(save).toHaveBeenLastCalledWith({
+    module: "example",
+    value: { pageSize: 200 },
+  });
+  expect(field).toHaveValue(200);
+  expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
 });

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod example_note;
+mod example_settings;
 mod licensing;
 mod logging;
 mod mcp;
@@ -67,7 +68,9 @@ fn run() -> tauri::Result<()> {
                 config.log_retention_days,
             )?);
             tracing::info!("应用启动");
-            let preferences = settings::Preferences::open(&root)?;
+            let preferences = settings::Registry::default()
+                .module::<example_settings::ExampleSettings>()
+                .open(&root)?;
             let projects = projects::Projects::open(&root)?;
             projects::forward_changes(app.handle(), &projects);
             let server = mcp::Mcp::new(projects.clone());
@@ -103,6 +106,8 @@ fn run() -> tauri::Result<()> {
             app_info,
             settings::get_settings,
             settings::set_theme,
+            settings::module_settings_get,
+            settings::module_settings_set,
             logging::open_current_log,
             mcp::mcp_status,
             mcp::mcp_configure,
