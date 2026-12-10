@@ -273,7 +273,7 @@ mod tests {
     }
 
     async fn request(url: &str, method: &str, params: Value) -> Value {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         reqwest::Client::builder()
             .no_proxy()
             .build()

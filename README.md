@@ -4,7 +4,7 @@
 
 ## 本地启动
 
-准备 Windows x64、MSVC C++ 生成工具、Windows SDK、WebView2 Runtime、Node.js 26.13.1、pnpm 12.21.0 和 rustup。Rust 版本由仓库工具链文件指定。在仓库根目录运行：
+准备 Windows x64、MSVC C++ 生成工具、Windows SDK、WebView2 Runtime、Node.js 26.15.0、pnpm 12.28.0 和 rustup。Rust 版本由仓库工具链文件指定。在仓库根目录运行：
 
 ```powershell
 pnpm install --frozen-lockfile
