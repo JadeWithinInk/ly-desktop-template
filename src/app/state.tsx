@@ -20,6 +20,7 @@ import {
   type Theme,
   projectsChanged,
 } from "../desktop";
+import { useI18n } from "../i18n";
 
 const olderProjects = (next: Projects, current: Projects) =>
   next.revision < current.revision;
@@ -77,13 +78,14 @@ function useDesktopState() {
   const license = useDesktopResource("license_status");
   const update = useDesktopResource("update_check", true);
   const info = useDesktopResource("app_info");
+  const { t } = useI18n();
   const [projectBusy, setProjectBusy] = useState(false);
   const mutating = useRef(false);
   async function changeProjects<K extends CommandWith<{ result: Projects }>>(
     command: K,
     ...args: CommandArgs<K>
   ) {
-    if (mutating.current) throw new Error("请等待当前项目操作完成。");
+    if (mutating.current) throw new Error(t("shell.projectBusy"));
     mutating.current = true;
     setProjectBusy(true);
     try {
@@ -158,6 +160,7 @@ function useDesktopState() {
 const Context = createContext<ReturnType<typeof useDesktopState> | null>(null);
 export function useApp() {
   const state = useContext(Context);
+  // i18n-exempt 开发期断言，缺少上下文属于编码错误
   if (!state) throw new Error("缺少应用上下文");
   return state;
 }

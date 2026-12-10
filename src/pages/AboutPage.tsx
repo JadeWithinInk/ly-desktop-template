@@ -4,33 +4,36 @@ import { FileText } from "lucide-react";
 import { Failure, PageHeading } from "../app/common";
 import { useApp } from "../app/state";
 import { call, desktop, errorText } from "../desktop";
+import { useI18n } from "../i18n";
 import { DiagnosticsCard } from "./DiagnosticsCard";
 import { UpdateCard } from "./UpdateCard";
 
 export function AboutPage() {
   const { info } = useApp();
+  const { t } = useI18n();
+  const empty = t("common.empty");
   const [error, setError] = useState("");
   return (
     <>
-      <PageHeading title="关于" />
-      <Card title={info.value?.name ?? "桌面应用"}>
+      <PageHeading title={t("about.title")} />
+      <Card title={info.value?.name ?? t("about.fallbackName")}>
         <Failure text={info.error} retry={info.refresh} />
         <dl className="detail-list">
-          <dt>版本</dt>
-          <dd>{info.value?.version ?? "—"}</dd>
-          <dt>源码修订</dt>
+          <dt>{t("about.version")}</dt>
+          <dd>{info.value?.version ?? empty}</dd>
+          <dt>{t("about.commit")}</dt>
           <dd>
-            <Text variant="data">{info.value?.commit ?? "—"}</Text>
+            <Text variant="data">{info.value?.commit ?? empty}</Text>
           </dd>
-          <dt>构建时间</dt>
-          <dd>{info.value?.builtAt ?? "—"}</dd>
-          <dt>数据目录</dt>
+          <dt>{t("about.builtAt")}</dt>
+          <dd>{info.value?.builtAt ?? empty}</dd>
+          <dt>{t("about.dataDir")}</dt>
           <dd>
-            <Text variant="data">{info.value?.dataDir ?? "—"}</Text>
+            <Text variant="data">{info.value?.dataDir ?? empty}</Text>
           </dd>
-          <dt>日志目录</dt>
+          <dt>{t("about.logDir")}</dt>
           <dd>
-            <Text variant="data">{info.value?.logDir ?? "—"}</Text>
+            <Text variant="data">{info.value?.logDir ?? empty}</Text>
           </dd>
         </dl>
         <Button
@@ -42,7 +45,7 @@ export function AboutPage() {
             void call("open_current_log").catch((e) => setError(errorText(e)));
           }}
         >
-          打开当前日志
+          {t("about.openLog")}
         </Button>
       </Card>
       <DiagnosticsCard />

@@ -13,6 +13,7 @@ import { useApp } from "../app/state";
 import { useTasks } from "../app/tasks";
 import { Failure, PageHeading, ProjectLink } from "../app/common";
 import { call, desktop, errorText, type ExampleNote } from "../desktop";
+import { useI18n } from "../i18n";
 
 function ProjectNote({ projectId }: { projectId: string }) {
   const [note, setNote] = useState<ExampleNote | null>(null);
@@ -20,6 +21,7 @@ function ProjectNote({ projectId }: { projectId: string }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
+  const { t, date } = useI18n();
   useEffect(() => {
     if (!desktop) return;
     let active = true;
@@ -57,12 +59,12 @@ function ProjectNote({ projectId }: { projectId: string }) {
   }
   return (
     <Card
-      title="项目备注"
-      description="备注保存在项目内，随项目复制和导出；保存时间只记录在本机。"
+      title={t("example.note.title")}
+      description={t("example.note.description")}
     >
       <Stack direction="column" align="stretch" wrap={false}>
         <TextArea
-          label="备注"
+          label={t("example.note.label")}
           rows={4}
           maxLength={2000}
           value={draft}
@@ -71,8 +73,10 @@ function ProjectNote({ projectId }: { projectId: string }) {
         />
         <Text as="p" variant="label" muted>
           {note?.savedHereAt
-            ? "本机上次保存：" + new Date(note.savedHereAt).toLocaleString()
-            : "尚未在本机保存"}
+            ? t("example.note.savedAt", {
+                time: date(note.savedHereAt, "timestamp"),
+              })
+            : t("example.note.neverSaved")}
         </Text>
         <Failure
           text={error}
@@ -84,7 +88,7 @@ function ProjectNote({ projectId }: { projectId: string }) {
             disabled={!note || saving || draft === note.text}
             onClick={() => void save()}
           >
-            保存备注
+            {t("example.note.save")}
           </Button>
         </div>
       </Stack>
@@ -97,6 +101,7 @@ function ExampleReport({ projectId }: { projectId: string }) {
   const [report, setReport] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
+  const { t } = useI18n();
   const task = tasks.find(
     (t) => t.module === "example-note" && t.projectId === projectId,
   );
@@ -129,14 +134,14 @@ function ExampleReport({ projectId }: { projectId: string }) {
   }
   return (
     <Card
-      title="示例报告"
-      description="后台分步生成报告，写入启动时所属的项目。生成中可以取消，切换到其他项目后报告仍写回原项目。"
+      title={t("example.report.title")}
+      description={t("example.report.description")}
     >
       <Stack direction="column" align="stretch" wrap={false}>
         {running ? (
           <>
             <Progress
-              label="报告生成进度"
+              label={t("example.report.progress")}
               value={
                 running.progress === null
                   ? undefined
@@ -144,14 +149,16 @@ function ExampleReport({ projectId }: { projectId: string }) {
               }
             />
             <Text as="p" variant="label" muted>
-              {running.cancelRequested ? "正在取消…" : running.step}
+              {running.cancelRequested
+                ? t("example.report.cancelling")
+                : running.step}
             </Text>
           </>
         ) : report ? (
           <pre className="report-text">{report}</pre>
         ) : (
           <Text as="p" variant="label" muted>
-            尚未生成报告
+            {t("example.report.empty")}
           </Text>
         )}
         <Failure text={error} />
@@ -161,7 +168,7 @@ function ExampleReport({ projectId }: { projectId: string }) {
             disabled={!desktop || !!running || starting}
             onClick={() => void start()}
           >
-            生成报告
+            {t("example.report.start")}
           </Button>
           {running && (
             <Button
@@ -169,7 +176,7 @@ function ExampleReport({ projectId }: { projectId: string }) {
               disabled={running.cancelRequested}
               onClick={() => void cancel(running.id)}
             >
-              取消生成
+              {t("example.report.cancel")}
             </Button>
           )}
         </Stack>
@@ -180,21 +187,24 @@ function ExampleReport({ projectId }: { projectId: string }) {
 
 export function ExamplePage() {
   const { active } = useApp();
+  const { t } = useI18n();
   return (
     <>
-      <PageHeading title="工作台" />
+      <PageHeading title={t("example.title")} />
       {active ? (
         <>
-          <Card title="当前项目">
+          <Card title={t("example.project.title")}>
             <dl className="detail-list">
-              <dt>名称</dt>
+              <dt>{t("example.project.name")}</dt>
               <dd>{active.name}</dd>
-              <dt>编号</dt>
+              <dt>{t("example.project.id")}</dt>
               <dd>
                 <Text variant="data">{active.id}</Text>
               </dd>
-              <dt>描述</dt>
-              <dd>{active.description || "未填写"}</dd>
+              <dt>{t("example.project.description")}</dt>
+              <dd>
+                {active.description || t("example.project.noDescription")}
+              </dd>
             </dl>
             <ProjectLink />
           </Card>
@@ -205,8 +215,8 @@ export function ExamplePage() {
         <Card>
           <EmptyState
             icon={<FolderOpen />}
-            title="尚未打开项目"
-            description="选择或新建一个项目后，可在这里查看项目内容。"
+            title={t("example.empty.title")}
+            description={t("example.empty.description")}
             action={<ProjectLink />}
           />
         </Card>

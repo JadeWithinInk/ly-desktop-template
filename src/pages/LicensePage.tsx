@@ -10,16 +10,17 @@ import {
 import { PageHeading, Failure } from "../app/common";
 import { useApp } from "../app/state";
 import { call, desktop, errorText, type License } from "../desktop";
+import { useI18n, type Key } from "../i18n";
 
 const licenseStates = {
-  unconfigured: { label: "待配置", tone: "neutral" },
-  unactivated: { label: "未激活", tone: "off" },
-  valid: { label: "有效", tone: "ok" },
-  expiring: { label: "即将到期", tone: "warn" },
-  expired: { label: "已到期", tone: "ng" },
-  invalid: { label: "证书无效", tone: "ng" },
-  recovery: { label: "需要处理", tone: "warn" },
-} satisfies Record<License["state"], { label: string; tone: StatusBadgeTone }>;
+  unconfigured: { label: "license.unconfigured", tone: "neutral" },
+  unactivated: { label: "license.unactivated", tone: "off" },
+  valid: { label: "license.valid", tone: "ok" },
+  expiring: { label: "license.expiring", tone: "warn" },
+  expired: { label: "license.expired", tone: "ng" },
+  invalid: { label: "license.invalid", tone: "ng" },
+  recovery: { label: "license.recovery", tone: "warn" },
+} satisfies Record<License["state"], { label: Key; tone: StatusBadgeTone }>;
 
 export function LicensePage() {
   const { license } = useApp();
@@ -27,6 +28,7 @@ export function LicensePage() {
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { t, date } = useI18n();
   const value = license.value;
   const status = value ? licenseStates[value.state] : undefined;
   const act = async (activate: boolean) => {
@@ -49,12 +51,14 @@ export function LicensePage() {
   };
   return (
     <>
-      <PageHeading title="软件授权" />
+      <PageHeading title={t("license.title")} />
       <Card
-        title="本机授权"
+        title={t("license.local")}
         actions={
           <StatusBadge tone={status?.tone ?? "neutral"}>
-            {status?.label ?? (desktop ? "未读取" : "桌面端可用")}
+            {status
+              ? t(status.label)
+              : t(desktop ? "common.notLoaded" : "common.desktopOnly")}
           </StatusBadge>
         }
       >
@@ -65,7 +69,7 @@ export function LicensePage() {
             <dl className="detail-list">
               {value.licenseId && (
                 <>
-                  <dt>授权编号</dt>
+                  <dt>{t("license.id")}</dt>
                   <dd>
                     <Text variant="data">{value.licenseId}</Text>
                   </dd>
@@ -73,8 +77,8 @@ export function LicensePage() {
               )}
               {value.expiresAt && (
                 <>
-                  <dt>到期时间</dt>
-                  <dd>{new Date(value.expiresAt).toLocaleString()}</dd>
+                  <dt>{t("license.expiresAt")}</dt>
+                  <dd>{date(value.expiresAt, "timestamp")}</dd>
                 </>
               )}
             </dl>
@@ -86,7 +90,7 @@ export function LicensePage() {
             disabled={busy}
             onClick={() => void act(false)}
           >
-            更新授权
+            {t("license.sync")}
           </Button>
         )}
         {value?.configured &&
@@ -101,13 +105,13 @@ export function LicensePage() {
               }}
             >
               <TextField
-                label="授权编号"
+                label={t("license.id")}
                 value={id}
                 required
                 onChange={(e) => setId(e.target.value)}
               />
               <TextField
-                label="激活凭据"
+                label={t("license.secret")}
                 type="password"
                 autoComplete="off"
                 required
@@ -120,7 +124,7 @@ export function LicensePage() {
                   variant="filled"
                   disabled={busy || !id.trim() || !secret.trim()}
                 >
-                  激活授权
+                  {t("license.activate")}
                 </Button>
               </div>
             </form>

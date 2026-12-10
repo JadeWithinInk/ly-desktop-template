@@ -16,6 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:commands": "node scripts/check-commands.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "test": "vitest run",
     "package": "tauri build",
     "set-version": "node scripts/set-version.mjs",

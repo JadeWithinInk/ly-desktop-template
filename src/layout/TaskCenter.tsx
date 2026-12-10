@@ -11,30 +11,31 @@ import {
 import { useApp } from "../app/state";
 import { useTasks } from "../app/tasks";
 import type { Task, TaskStatus } from "../desktop";
+import { useI18n, type Key } from "../i18n";
 import { TitlebarContent } from "./TitlebarContent";
 
 const ended = {
-  succeeded: { label: "已完成", tone: "ok" },
-  failed: { label: "失败", tone: "ng" },
-  cancelled: { label: "已取消", tone: "off" },
+  succeeded: { label: "tasks.succeeded", tone: "ok" },
+  failed: { label: "tasks.failed", tone: "ng" },
+  cancelled: { label: "tasks.cancelled", tone: "off" },
 } satisfies Record<
   Exclude<TaskStatus, "running">,
-  { label: string; tone: StatusBadgeTone }
+  { label: Key; tone: StatusBadgeTone }
 >;
 
 function TaskRow({ task }: { task: Task }) {
   const { projects } = useApp();
   const { cancel } = useTasks();
+  const { t } = useI18n();
   const live = projects.value?.projects.find((p) => p.id === task.projectId);
   const removed = task.projectName
-    ? `${task.projectName}（已删除）`
-    : "已删除的项目";
+    ? t("tasks.removedProject", { name: task.projectName })
+    : t("tasks.removedUnnamed");
   const project =
-    task.projectId === null ? "不属于项目" : (live?.name ?? removed);
+    task.projectId === null ? t("tasks.noProject") : (live?.name ?? removed);
   const status = task.status === "running" ? null : ended[task.status];
-  const detail = status
-    ? task.message !== status.label && task.message
-    : task.step;
+  const label = status && t(status.label);
+  const detail = status ? task.message !== label && task.message : task.step;
   return (
     <li className="task-row">
       <Stack justify="space-between" wrap={false}>
@@ -42,25 +43,25 @@ function TaskRow({ task }: { task: Task }) {
           <strong>{task.title}</strong>
         </Text>
         {status ? (
-          <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+          <StatusBadge tone={status.tone}>{label}</StatusBadge>
         ) : (
           <Button
             size="sm"
             variant="text"
             disabled={task.cancelRequested}
-            aria-label={`取消${task.title}`}
+            aria-label={t("tasks.cancelTask", { title: task.title })}
             onClick={() => void cancel(task.id)}
           >
-            {task.cancelRequested ? "正在取消" : "取消"}
+            {t(task.cancelRequested ? "tasks.cancelling" : "tasks.cancel")}
           </Button>
         )}
       </Stack>
       <Text variant="label" muted>
-        项目：{project}
+        {t("tasks.project", { project })}
       </Text>
       {!status && (
         <Progress
-          label={`${task.title}进度`}
+          label={t("tasks.progress", { title: task.title })}
           value={
             task.progress === null ? undefined : Math.round(task.progress * 100)
           }
@@ -77,13 +78,14 @@ function TaskRow({ task }: { task: Task }) {
 
 export function TaskCenter() {
   const { tasks, clear } = useTasks();
+  const { t } = useI18n();
   if (!tasks.length) return null;
   const running = tasks.filter((task) => task.status === "running").length;
   const Icon = running ? LoaderCircle : ListChecks;
   return (
     <TitlebarContent slot="actions">
       <Popover
-        title="后台任务"
+        title={t("tasks.title")}
         align="end"
         className="task-center"
         trigger={
@@ -94,7 +96,9 @@ export function TaskCenter() {
               <Icon className={running ? "qs-ic task-spin" : "qs-ic"} />
             }
           >
-            {running ? `${running} 个任务进行中` : "后台任务"}
+            {running
+              ? t("tasks.running", { count: running })
+              : t("tasks.title")}
           </Button>
         }
       >
@@ -110,7 +114,7 @@ export function TaskCenter() {
             disabled={running === tasks.length}
             onClick={() => void clear()}
           >
-            清除已结束
+            {t("tasks.clear")}
           </Button>
         </Stack>
       </Popover>

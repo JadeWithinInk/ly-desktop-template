@@ -9,23 +9,37 @@ import {
   projectsImported,
   type PackageImport,
 } from "../desktop";
+import { useI18n, type I18n } from "../i18n";
 
-function message(results: PackageImport[], view: () => void): SnackbarMessage {
+function message(
+  results: PackageImport[],
+  view: () => void,
+  t: I18n["t"],
+): SnackbarMessage {
   const parts: string[] = [];
   const imported = results.flatMap((r) =>
     r.status === "imported" ? [r.project.name] : [],
   );
-  if (imported.length === 1) parts.push(`已导入项目“${imported[0]}”`);
+  if (imported.length === 1)
+    parts.push(t("imports.one", { name: imported[0] }));
   else if (imported.length)
-    parts.push(`已导入 ${imported.length} 个项目：${imported.join("、")}`);
+    parts.push(
+      t("imports.many", {
+        count: imported.length,
+        names: imported.join(t("common.listSeparator")),
+      }),
+    );
   for (const r of results)
-    if (r.status === "failed") parts.push(`无法导入 ${r.file}：${r.error}`);
+    if (r.status === "failed")
+      parts.push(t("imports.failed", { file: r.file, error: r.error }));
   const failed = results.some((r) => r.status === "failed");
   return {
-    text: parts.join("；"),
+    text: parts.join(t("common.sentenceSeparator")),
     tone: failed ? "ng" : "ok",
     duration: failed ? 0 : undefined,
-    action: imported.length ? { label: "查看项目", onClick: view } : undefined,
+    action: imported.length
+      ? { label: t("imports.view"), onClick: view }
+      : undefined,
   };
 }
 
@@ -33,9 +47,10 @@ export function PackageImports() {
   const { show } = useSnackbar();
   const navigate = useNavigate();
   const { projects } = useApp();
-  const latest = useRef({ show, navigate, refresh: projects.refresh });
+  const { t } = useI18n();
+  const latest = useRef({ show, navigate, refresh: projects.refresh, t });
   useEffect(() => {
-    latest.current = { show, navigate, refresh: projects.refresh };
+    latest.current = { show, navigate, refresh: projects.refresh, t };
   });
   useEffect(() => {
     if (!desktop) return;
@@ -45,9 +60,9 @@ export function PackageImports() {
       call("projects_take_imported")
         .then((results) => {
           if (!results.length) return;
-          const { show, refresh } = latest.current;
+          const { show, refresh, t } = latest.current;
           if (results.some((r) => r.status === "imported")) void refresh();
-          show(message(results, () => latest.current.navigate("/projects")));
+          show(message(results, () => latest.current.navigate("/projects"), t));
         })
         .catch((e) => console.error(e));
     void listen(projectsImported, () => void take())

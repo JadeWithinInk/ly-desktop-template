@@ -3,6 +3,7 @@ import { Alert, Button, Card, Text } from "qing-steel";
 import { PackageOpen } from "lucide-react";
 import { Failure } from "../app/common";
 import { call, desktop, errorText } from "../desktop";
+import { useI18n } from "../i18n";
 
 type Export =
   | { state: "idle" }
@@ -12,6 +13,7 @@ type Export =
 
 export function DiagnosticsCard() {
   const [status, setStatus] = useState<Export>({ state: "idle" });
+  const { t, rich } = useI18n();
   const running = status.state === "running";
   const start = async () => {
     setStatus({ state: "running" });
@@ -23,19 +25,18 @@ export function DiagnosticsCard() {
     }
   };
   return (
-    <Card title="诊断信息">
-      <Text as="p">
-        将运行日志、应用与设置信息、授权状态摘要和项目概况打包为
-        zip，供技术支持排查问题。诊断包不含授权凭据、设备密钥和项目内容。
-      </Text>
+    <Card title={t("diagnostics.title")}>
+      <Text as="p">{t("diagnostics.description")}</Text>
       {running && (
         <Text as="p" role="status">
-          正在生成诊断包，可继续使用其他功能…
+          {t("diagnostics.running")}
         </Text>
       )}
       {status.state === "saved" && (
         <Alert tone="ok">
-          诊断包已保存到 <Text variant="data">{status.path}</Text>
+          {rich("diagnostics.saved", {
+            path: <Text variant="data">{status.path}</Text>,
+          })}
         </Alert>
       )}
       {status.state === "failed" && <Failure text={status.reason} />}
@@ -45,7 +46,7 @@ export function DiagnosticsCard() {
         disabled={!desktop || running}
         onClick={() => void start()}
       >
-        {running ? "正在导出…" : "导出诊断包"}
+        {t(running ? "diagnostics.exporting" : "diagnostics.export")}
       </Button>
     </Card>
   );
