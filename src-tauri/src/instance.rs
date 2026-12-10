@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    ffi::OsString,
     fs::{self, File},
     future::Future,
     io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::Mutex,
     time::Duration,
 };
@@ -26,6 +27,49 @@ const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const ACTIVATE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_MESSAGE: u64 = 64 * 1024;
 const ACK: &[u8] = b"ok\n";
+pub const DATA_DIR_VARIABLE: &str = "LY_DESKTOP_DATA_DIR";
+
+pub fn data_dir(local_data: &Path) -> Result<PathBuf, String> {
+    resolve_data_dir(
+        local_data,
+        cfg!(debug_assertions),
+        std::env::var_os(DATA_DIR_VARIABLE),
+    )
+}
+
+fn resolve_data_dir(
+    local_data: &Path,
+    debug: bool,
+    redirect: Option<OsString>,
+) -> Result<PathBuf, String> {
+    if !debug {
+        return Ok(local_data.join("production"));
+    }
+    let Some(dir) = redirect.filter(|dir| !dir.is_empty()).map(PathBuf::from) else {
+        return Ok(local_data.join("development"));
+    };
+    let components = |path: &Path| -> Vec<String> {
+        path.components()
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
+    };
+    let rejected = if !dir.is_absolute() {
+        Some("须为绝对路径")
+    } else if dir.components().any(|c| c == Component::ParentDir) {
+        Some("不能包含 ..")
+    } else if components(&dir).starts_with(&components(local_data)) {
+        Some("不能位于应用自己的数据目录中")
+    } else {
+        None
+    };
+    match rejected {
+        Some(reason) => Err(format!(
+            "环境变量 {DATA_DIR_VARIABLE} {reason}：{}",
+            dir.display()
+        )),
+        None => Ok(dir),
+    }
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Launch {
@@ -258,6 +302,53 @@ mod tests {
             Ok(Acquired::Forwarded) => panic!("应成为首个实例"),
             Err(e) => panic!("{e}"),
         }
+    }
+
+    #[test]
+    fn only_debug_builds_redirect_the_data_directory() {
+        let local = Path::new(r"C:\Users\a\AppData\Local\com.example.app");
+        let redirect = || Some(OsString::from(r"D:\临时\冒烟"));
+        assert_eq!(
+            resolve_data_dir(local, false, redirect()).unwrap(),
+            local.join("production")
+        );
+        assert_eq!(
+            resolve_data_dir(local, true, None).unwrap(),
+            local.join("development")
+        );
+        assert_eq!(
+            resolve_data_dir(local, true, Some(OsString::new())).unwrap(),
+            local.join("development")
+        );
+        assert_eq!(
+            resolve_data_dir(local, true, redirect()).unwrap(),
+            PathBuf::from(r"D:\临时\冒烟")
+        );
+    }
+
+    #[test]
+    fn a_redirect_must_stay_outside_the_real_data_directories() {
+        let local = Path::new(r"C:\Users\a\AppData\Local\com.example.app");
+        for rejected in [
+            r"smoke",
+            r"C:\Users\a\AppData\Local\COM.EXAMPLE.APP\production",
+            r"C:\Users\a\AppData\Local\com.example.app",
+            r"C:\Temp\..\Users\a\AppData\Local\com.example.app\production",
+        ] {
+            let result = resolve_data_dir(local, true, Some(rejected.into()));
+            assert!(
+                matches!(&result, Err(e) if e.contains(DATA_DIR_VARIABLE)),
+                "{rejected}: {result:?}"
+            );
+        }
+        assert!(
+            resolve_data_dir(
+                local,
+                true,
+                Some(r"C:\Users\a\AppData\Local\com.example.app-smoke".into())
+            )
+            .is_ok()
+        );
     }
 
     #[test]

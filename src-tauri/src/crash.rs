@@ -8,6 +8,7 @@ use std::{
 };
 
 const SETUP_FAILED: &str = "Failed to setup app: ";
+const SETUP_HOOK: &str = "error encountered during setup hook: ";
 
 pub fn install_panic_hook() {
     static INSTALLED: Once = Once::new();
@@ -50,6 +51,27 @@ pub struct Failure {
     pub message: String,
 }
 
+pub fn hide_windows() {
+    use windows_sys::{
+        Win32::{
+            Foundation::{HWND, LPARAM},
+            UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, SW_HIDE, ShowWindow},
+        },
+        core::BOOL,
+    };
+    unsafe extern "system" fn hide(window: HWND, _: LPARAM) -> BOOL {
+        let mut owner = 0;
+        unsafe {
+            GetWindowThreadProcessId(window, &mut owner);
+            if owner == std::process::id() {
+                ShowWindow(window, SW_HIDE);
+            }
+        }
+        1
+    }
+    unsafe { EnumWindows(Some(hide), 0) };
+}
+
 pub fn guard(run: impl FnOnce() -> Result<(), String> + UnwindSafe) -> Result<(), Failure> {
     match panic::catch_unwind(run) {
         Ok(Ok(())) => Ok(()),
@@ -62,7 +84,7 @@ pub fn guard(run: impl FnOnce() -> Result<(), String> + UnwindSafe) -> Result<()
             Err(match text.strip_prefix(SETUP_FAILED) {
                 Some(reason) => Failure {
                     title: "无法启动应用",
-                    message: reason.to_owned(),
+                    message: reason.strip_prefix(SETUP_HOOK).unwrap_or(reason).to_owned(),
                 },
                 None => Failure {
                     title: "应用异常退出",
@@ -263,6 +285,7 @@ mod tests {
                 .with_writer(move || writer.clone()),
         );
         let caught = tracing::subscriber::with_default(subscriber, || {
+            tracing::callsite::rebuild_interest_cache();
             panic::catch_unwind(|| panic!("测试中的故意崩溃 42"))
         });
         assert!(caught.is_err());
@@ -284,6 +307,7 @@ mod tests {
                 .name("后台任务".into())
                 .spawn(move || {
                     tracing::dispatcher::with_default(&dispatch, || {
+                        tracing::callsite::rebuild_interest_cache();
                         panic!("后台线程崩溃");
                     })
                 })
@@ -297,11 +321,14 @@ mod tests {
 
     #[test]
     fn setup_failure_panic_becomes_startup_dialog_text() {
-        let failure = guard(|| panic!("{SETUP_FAILED}无法独占数据目录"))
-            .err()
-            .unwrap();
+        let setup =
+            tauri::Error::Setup(Box::<dyn std::error::Error>::from("无法独占数据目录").into());
+        let text = format!("{SETUP_FAILED}{setup}");
+        let failure = guard(move || panic!("{text}")).err().unwrap();
         assert_eq!(failure.title, "无法启动应用");
         assert_eq!(failure.message, "无法独占数据目录");
+        let failure = guard(|| panic!("{SETUP_FAILED}其他原因")).err().unwrap();
+        assert_eq!(failure.message, "其他原因");
         let failure = guard(|| Err("配置无效".into())).err().unwrap();
         assert_eq!(
             (failure.title, failure.message.as_str()),

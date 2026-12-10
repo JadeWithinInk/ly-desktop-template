@@ -26,10 +26,13 @@ Windows 原生构建还需要 MSVC C++ 生成工具和 Windows SDK，桌面运�
 | 静态检查 | `eslint` 10.16.0、`@eslint/js` 10.0.1、`typescript-eslint` 8.75.0、`eslint-plugin-react-hooks` 7.1.1、`globals` 17.15.0、`typescript` 别名到 `@typescript/typescript6` 6.0.2、`prettier` 3.10.2 |
 | 前端回归 | `vitest` 5.1.1、`jsdom` 31.0.1 |
 | 用户交互测试 | `@testing-library/dom` 10.4.2、`@testing-library/react` 16.3.3、`@testing-library/user-event` 14.6.13、`@testing-library/jest-dom` 8.0.0 |
+| 桌面冒烟测试 | `@playwright/test` 1.65.2（2026-12-10 核对，经 CDP 连接 WebView2，不下载浏览器） |
 
 `typescript-eslint` 暂不支持 TypeScript 7，需要读取 TypeScript 6 的编程接口。因此 `typescript` 包名别名到官方兼容包 `@typescript/typescript6`，仅供 ESLint 使用；`tsc` 类型检查与构建使用别名安装的 `@typescript/native`（TypeScript 7.0.2）。`typescript-eslint` 支持 TypeScript 7.1 的接口后，可改回直接依赖 `typescript`。pnpm 会提示 `@typescript/native` 与 typescript-estree 的可选对等依赖版本不匹配，当前无影响。
 
 ESLint 采用各插件的推荐规则集（`pnpm lint`，警告同样视为失败）。Prettier 使用默认风格，行尾沿用工作区设置，不格式化 Markdown、`src-tauri/` 与手写排版的 `scripts/init-product.mjs`（`pnpm format`、`pnpm format:check`）。
+
+冒烟测试未采用 tauri-driver 与 msedgedriver：后者须与本机 WebView2 Runtime 的版本匹配，而 Runtime 随系统自动更新，各机器版本不同。Playwright 通过 WebView2 自带的远程调试端口连接，没有版本配对问题，理由与用法见[测试](testing.md)。
 
 ## Rust 桌面端
 

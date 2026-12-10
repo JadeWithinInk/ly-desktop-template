@@ -1,0 +1,112 @@
+# 测试
+
+模板的测试分四层，越往下越接近用户实际看到的应用，也越慢。改动时优先在能发现问题的最快一层补测试，冒烟测试只守住真实进程里才会出错的那一段。
+
+| 层 | 命令 | 覆盖 | 发现不了 |
+| --- | --- | --- | --- |
+| Rust 单元测试 | `cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` | 各模块的逻辑与文件格式：项目、设置迁移、授权、诊断包、后台任务、单实例命名管道、数据目录解析；用 `tauri::test` 的模拟运行时检查事件载荷 | 真实窗口、WebView2、`tauri.conf.json` 经代码生成后的运行时配置 |
+| 命令表校验 | `pnpm typecheck`、`pnpm check:commands` | 前端调用的命令名、参数名与类型，见[前后端命令](commands.md) | Rust 返回结构体的字段改动 |
+| 前端流程测试 | `pnpm test` | `tests/*.test.tsx` 在 jsdom 中渲染整个应用，`invoke` 与事件全部打桩，覆盖页面状态、按钮禁用、错误提示、事件与命令结果的先后顺序 | 打桩与真实后端不一致的地方 |
+| 冒烟测试 | `pnpm smoke` | 构建调试版，启动真实进程和 WebView2 窗口，经真实 IPC 和事件走一遍主路径，检查磁盘上的结果、进程退出码与实例数量 | 正式版特有的行为、外部服务、系统对话框，见文末 |
+
+CI 在每个 PR 上依次运行上面全部检查，冒烟测试放在最后，失败时上传截图与日志（artifact `smoke-results`）。
+
+## 冒烟测试
+
+### 本地运行
+
+```powershell
+pnpm smoke                    # 构建前端与调试版，然后运行全部用例
+pnpm smoke:run                # 已构建过时直接运行
+pnpm smoke:run -g "设置页"     # 只运行标题匹配的用例
+```
+
+需要 WebView2 Runtime，不需要下载浏览器或 WebDriver。`pnpm smoke:run` 使用 `src-tauri/target/debug/<Cargo 包名>.exe`，这必须是带 `--features custom-protocol` 构建、内嵌了最新 `dist` 的调试版；运行过 `pnpm dev` 之后，那里是连接开发服务器的版本，需要先用 `pnpm smoke` 重新构建。
+
+运行期间桌面上会依次出现应用窗口，全部用例约 20 秒。用例通过页面内的事件操作界面，不移动系统鼠标，但请不要点击或关闭这些窗口。失败时，截图、应用日志、进程输出和页面结构快照保存在 `output/smoke/<用例名>/`。
+
+每个用例结束后，夹具结束仍在运行的应用进程树和属于该用例的 WebView2 进程，再删除临时目录。
+
+### 工作原理
+
+[desktop.ts](../smoke/desktop.ts) 为每个工作区新建临时目录，启动应用时设置：
+
+| 环境变量 | 值 | 作用 |
+| --- | --- | --- |
+| `LY_DESKTOP_DATA_DIR` | `<临时目录>\data` | 应用的数据目录，见下文 |
+| `WEBVIEW2_USER_DATA_FOLDER` | `<临时目录>\webview` | WebView2 的缓存与浏览器进程隔离，不碰默认的 `<本地数据目录>\<应用标识>\EBWebView`，也不与正在运行的开发版共用浏览器进程 |
+| `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` | `--remote-debugging-port=0` | WebView2 自选空闲端口开放 CDP，端口写入 `EBWebView\DevToolsActivePort` |
+
+夹具读到端口后用 Playwright 的 `connectOverCDP` 连接页面，再经真实 IPC 调用 `app_info`，确认应用报告的数据目录就是临时目录，否则立即结束进程并让用例失败。重启、再次启动、关窗退出都由夹具直接控制进程完成，因此可以检查退出码和退出耗时。
+
+没有采用 tauri-driver 与 Edge WebDriver：msedgedriver 必须与本机 WebView2 Runtime 的版本匹配，而后者随系统自动更新，CI 镜像与开发机的版本也各不相同；tauri-driver 在 Windows 上只是转发给 msedgedriver，还需另行 `cargo install`。WebView2 自带的 CDP 没有版本配对问题，Microsoft 与 Playwright 都把它作为 WebView2 应用的自动化方式。代价是输入事件由 CDP 注入页面，不经过系统鼠标，标题栏拖动这类依赖系统消息的操作无法覆盖。
+
+### 当前用例
+
+| 用例 | 验证的真实行为 |
+| --- | --- |
+| 首次启动、新建项目、保存备注、重启 | 窗口可见；首屏为项目页；项目与备注写入数据目录；关窗后进程以 0 退出；重启后窗口仍正常出现，回到同一项目与备注 |
+| 设置页 | 主题切换立即生效（页面的 `color-scheme`）并写入 `settings.json`；示例模块设置保存；重启后保留；MCP 默认关闭、端口 8765 |
+| 示例报告 | `tasks:changed` 事件驱动进度条、当前步骤和标题栏任务入口；完成提示与报告写入启动时的项目；取消；生成中关窗时取消任务并在限时内以 0 退出，日志记录取消、没有超时，报告文件保持原样、没有临时文件残留 |
+| 关于页 | 版本与 `tauri.conf.json` 一致；构建时间、源码修订已填写；数据目录与日志目录是重定向后的路径；授权未配置时没有提示 |
+| 再次启动 | 第二个进程以 0 退出；已打开的窗口从最小化恢复且可见；仍只有这一个进程和一个页面 |
+| 不同数据目录 | 两个实例同时运行、各自退出，数据互不可见 |
+| 启动失败 | 设置文件版本过高时原因写入日志与标准错误；只剩“无法启动应用”对话框，主窗口被隐藏；关闭对话框后进程以 1 退出 |
+
+命令返回值与前端类型是否一致，通过界面是否正确显示返回的数据间接覆盖：项目列表、当前项目、备注、设置、MCP 状态、任务快照、应用信息和授权状态都在用例中显示并被断言。
+
+### 为派生产品添加用例
+
+在 `smoke/` 下新建 `*.spec.ts`，从 `./desktop` 引入 `test` 与 `expect`：
+
+```ts
+import { expect, test } from "./desktop";
+
+test("导入配方 → 列表显示新配方，重启后仍在", async ({ workspace }) => {
+  const ws = workspace();
+  let app = await ws.launch();
+  await app.page.getByRole("link", { name: "配方", exact: true }).click();
+  // …
+  expect(await app.close()).toBe(0);
+  app = await ws.launch();
+  await expect(app.page.getByText("配方 A", { exact: true })).toBeVisible();
+  expect(await app.close()).toBe(0);
+});
+```
+
+- `workspace()` 新建一个隔离的工作区，可多次调用得到互不相干的数据目录。`ws.launch()` 启动并连接应用，同一工作区可反复启动以验证重启；`ws.start()` 只启动进程（不连接页面），`ws.launchAgain()` 再次启动并等待其退出；`ws.dataDir` 用于检查磁盘结果，`ws.logs()` 读取应用日志。
+- 按角色与可访问名称定位元素（`getByRole`、`getByText`），不要依赖类名和 DOM 层级，这样页面重排或组件库升级后仍然稳定。
+- 等待用 `expect(…).toBeVisible()`、`expect.poll` 这类会重试的断言，不要写固定的 `waitForTimeout`。
+- 只放“真实进程里才会出错”的检查：事件、文件落盘、进程生命周期、Rust 与前端的数据衔接。纯界面逻辑放在 `tests/` 的 jsdom 测试里。
+- 不测需要外部服务的功能（授权激活、在线更新下载）和系统对话框（导入导出、诊断包的保存位置）。业务模块的长任务把步骤时长做成参数，冒烟测试使用较短的时长或在中途取消。
+- 每个用例控制在十几秒内，宁可少而稳。
+
+## 数据目录重定向
+
+调试构建读取环境变量 `LY_DESKTOP_DATA_DIR`，用它代替默认的 `<本地数据目录>\<应用标识>\development`。冒烟测试靠它把应用指到临时目录；开发时也可以用它临时换一份干净或特定的数据，而不动日常使用的开发数据：
+
+```powershell
+$env:LY_DESKTOP_DATA_DIR = "D:\scratch\ly-desktop"; pnpm dev
+```
+
+- 只在调试构建（`debug_assertions`）中生效，正式版忽略该变量，始终使用 production 目录。
+- 值为空时视同未设置。值必须是绝对路径，不能含 `..`，也不能落在应用自己的本地数据目录（`<本地数据目录>\<应用标识>`）之内，否则启动失败并提示原因。
+- 数据目录决定一切本地状态：设置、项目、日志、授权存储、窗口位置和实例锁。“关于”页与日志首行“应用启动 data_dir=…”显示实际使用的目录。
+- 单实例按数据目录区分，指向不同目录的实例可以同时运行；指向同一目录时，再次启动照常转交给已运行的实例。
+- WebView2 的缓存不在数据目录中，需要一并隔离时另设 `WEBVIEW2_USER_DATA_FOLDER`。
+
+不让正式版生效的理由：
+
+- 正式版的数据就是用户的真实数据。环境变量会被子进程继承，也可能被设成系统级后遗忘，一旦生效，应用会悄悄打开另一份数据，用户看到的是项目和设置“丢失”。
+- 正式版可能被指到开发版目录或其他产品的目录，较新的版本会迁移并改写旧版本无法读取的文件。
+- 冒烟测试运行的调试版与正式版来自同一份源码，差别只在 `debug_assertions` 分支（数据子目录名、控制台窗口），以及正式版的编译优化。需要验证正式版时，用安装包在干净的 Windows 实例上手动验收。
+
+变量名带有模板的名称。派生产品可以改成自己的名称，改动 [instance.rs](../src-tauri/src/instance.rs) 的 `DATA_DIR_VARIABLE` 和 [desktop.ts](../smoke/desktop.ts) 中同名常量即可；不改也只影响开发者本机的调试版。不要把该变量设为用户或系统级环境变量。
+
+## 冒烟测试未覆盖的部分
+
+- 正式版：production 目录、无控制台窗口、编译优化、安装与卸载、在线更新的下载与安装。
+- 系统对话框：项目导入导出、诊断包保存位置的文件选择框。
+- 需要外部服务的功能：授权激活与续期。
+- 依赖系统窗口消息的操作：标题栏拖动、双击最大化、窗口切到前台（CI 与后台运行时系统可能拒绝前台切换，用例只检查窗口从最小化恢复且可见）。
+- 调试版与正式版默认目录的隔离：冒烟测试不访问真实数据目录，这一点由 `instance.rs` 中管道名与数据目录解析的单元测试保证。
