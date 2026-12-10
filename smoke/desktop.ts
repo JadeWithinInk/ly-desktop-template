@@ -85,6 +85,20 @@ function killWebviewProcesses(marker: string) {
   }
 }
 
+function webviewProcesses(marker: string) {
+  const script =
+    "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; " +
+    "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | " +
+    "Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:SMOKE_MARKER) } | " +
+    "ForEach-Object { $_.CommandLine }";
+  return execFileSync("powershell.exe", ["-NoProfile", "-Command", script], {
+    env: { ...process.env, SMOKE_MARKER: marker },
+    encoding: "utf8",
+  })
+    .split(/\r?\n/)
+    .filter(Boolean);
+}
+
 type Invoke = (command: string, args?: object) => Promise<unknown>;
 
 export function invoke<T>(page: Page, command: string, args?: object) {
@@ -239,9 +253,44 @@ export class Workspace {
         throw new Error(`应用没有使用临时数据目录：${info.dataDir}`);
       return app;
     } catch (error) {
+      const state = this.launchState(child, output);
       killTree(child.pid);
-      throw error;
+      throw new Error(`${(error as Error).message}\n${state}`, {
+        cause: error,
+      });
     }
+  }
+
+  private launchState(child: ChildProcess, output: string[]) {
+    const attempt = <T>(read: () => T) => {
+      try {
+        return read();
+      } catch (error) {
+        return `读取失败：${(error as Error).message}`;
+      }
+    };
+    const files = attempt(() =>
+      (readdirSync(this.webviewDir, { recursive: true }) as string[])
+        .filter((name) => name.split(/[\\/]/).length <= 2)
+        .join("、"),
+    );
+    const titles = attempt(() =>
+      child.pid === undefined || child.exitCode !== null
+        ? "进程已退出"
+        : visibleWindowTitles(child.pid).join("、"),
+    );
+    const processes = attempt(() => {
+      const all = webviewProcesses(this.root);
+      const browser = all.find((line) => !line.includes("--type="));
+      return `${all.length} 个，主进程命令行：${browser ?? "无"}`;
+    });
+    return [
+      `可见窗口：${titles || "无"}`,
+      `WebView2 数据目录：${files || "空"}`,
+      `WebView2 进程：${processes}`,
+      `进程输出：${output.join("").trim() || "无"}`,
+      `日志：${attempt(() => this.logs()).trim() || "无"}`,
+    ].join("\n");
   }
 
   start() {
