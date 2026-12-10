@@ -28,6 +28,7 @@ export type Project = { id: string; name: string; description: string };
 export type Projects = {
   projects: Project[];
   activeId: string | null;
+  openedAt: Record<string, number>;
   revision: number;
 };
 export const projectsChanged = "projects:changed";

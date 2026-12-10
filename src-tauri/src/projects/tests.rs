@@ -112,7 +112,7 @@ fn invalid_package_leaves_existing_project_and_catalog_intact() {
             Some(original.as_str())
         );
         assert_eq!(fs::read(&path).unwrap(), b"original");
-        assert_eq!(fs::read_dir(&hub.0.root).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&hub.0.root).unwrap().count(), 3);
     }
 }
 
@@ -329,6 +329,7 @@ fn interface_receives_latest_snapshot_for_every_change() {
     assert_eq!(payload["activeId"], a);
     assert_eq!(payload["revision"], created.revision);
     assert_eq!(payload["projects"][0]["name"], "A");
+    assert!(payload["openedAt"][&a].as_u64().unwrap() > 0);
 
     let second = hub.create("B".into(), "".into()).unwrap();
     let payload = next_json(&received);
@@ -470,6 +471,7 @@ fn launch_packages_import_as_new_projects_and_report_each_file() {
     assert_eq!(after.projects.len(), 2);
     assert_eq!(after.active_id.as_deref(), Some(a.as_str()));
     assert_eq!(after.revision, before.revision + 1);
+    assert!(!after.opened_at.contains_key(new_id));
     assert_eq!(fs::read(&original).unwrap(), b"original");
     assert_eq!(
         fs::read(hub.dir(new_id).unwrap().join("portable/data.txt")).unwrap(),
@@ -502,8 +504,138 @@ fn launch_package_into_empty_list_opens_it_like_other_imports() {
     receive_packages(app.handle(), &[path.display().to_string()], Path::new(""));
     arrived.recv_timeout(Duration::from_secs(5)).unwrap();
     let imported = hub.snapshot().unwrap();
-    assert!(imported.active_id.is_some());
+    let new_id = imported.active_id.clone().unwrap();
     assert_eq!(hub.current().unwrap().name, "来源");
+    assert!(imported.opened_at.contains_key(&new_id));
+}
+
+fn recent_file(data: &Path) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(data.join("projects/recent.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn opening_a_project_records_the_time_until_it_is_deleted() {
+    let data = tempdir().unwrap();
+    let hub = Projects::open(data.path()).unwrap();
+    let created = hub.create("A".into(), "".into()).unwrap();
+    let a = created.active_id.clone().unwrap();
+    let first = created.opened_at[&a];
+    let b = id_of(&hub.create("B".into(), "".into()).unwrap(), "B");
+    assert!(!hub.snapshot().unwrap().opened_at.contains_key(&b));
+
+    std::thread::sleep(Duration::from_millis(5));
+    let switched = hub.switch(&b).unwrap();
+    assert!(switched.opened_at[&b] > first);
+    assert_eq!(switched.opened_at[&a], first);
+    assert_eq!(recent_file(data.path())["version"], 1);
+    assert_eq!(recent_file(data.path())["openedAt"][&a], first);
+    drop(hub);
+
+    let reopened = Projects::open(data.path()).unwrap();
+    let restored = reopened.snapshot().unwrap();
+    assert_eq!(restored.opened_at[&a], first);
+    assert!(restored.opened_at[&b] >= switched.opened_at[&b]);
+
+    reopened.delete(&a).unwrap();
+    assert!(!reopened.snapshot().unwrap().opened_at.contains_key(&a));
+    assert!(recent_file(data.path())["openedAt"].get(&a).is_none());
+    reopened.delete(&b).unwrap();
+    assert_eq!(recent_file(data.path())["openedAt"], serde_json::json!({}));
+}
+
+#[test]
+fn copies_and_imports_start_without_opening_records() {
+    let data = tempdir().unwrap();
+    let backup = tempdir().unwrap();
+    let hub = Projects::open(data.path()).unwrap();
+    let a = hub
+        .create("A".into(), "".into())
+        .unwrap()
+        .active_id
+        .unwrap();
+    let copied = hub.copy(&a, "副本".into()).unwrap();
+    let pack = backup.path().join("a.lyproj");
+    hub.export(&a, &pack).unwrap();
+    let imported = hub.import(&pack).unwrap();
+    assert_eq!(imported.projects.len(), 3);
+    assert_eq!(imported.opened_at.keys().collect::<Vec<_>>(), [&a]);
+    assert_eq!(copied.opened_at.len(), 1);
+
+    let mut archive = ZipArchive::new(File::open(&pack).unwrap()).unwrap();
+    let names: Vec<String> = archive.file_names().map(|n| n.unwrap().into()).collect();
+    assert_eq!(names, ["manifest.json"]);
+    let mut manifest = String::new();
+    archive
+        .by_name("manifest.json")
+        .unwrap()
+        .read_to_string(&mut manifest)
+        .unwrap();
+    assert!(!manifest.contains(&a));
+    assert!(!manifest.to_lowercase().contains("opened"));
+}
+
+#[test]
+fn unreadable_opening_records_fall_back_to_none_without_blocking_startup() {
+    for damaged in [&b"{not json"[..], br#"{"version":99,"openedAt":{}}"#] {
+        let data = tempdir().unwrap();
+        let hub = Projects::open(data.path()).unwrap();
+        let a = hub
+            .create("A".into(), "".into())
+            .unwrap()
+            .active_id
+            .unwrap();
+        let b = id_of(&hub.create("B".into(), "".into()).unwrap(), "B");
+        drop(hub);
+        let root = data.path().join("projects");
+        fs::write(root.join("recent.json"), damaged).unwrap();
+
+        let reopened = Projects::open(data.path()).unwrap();
+        let snapshot = reopened.snapshot().unwrap();
+        assert_eq!(snapshot.active_id.as_deref(), Some(a.as_str()));
+        assert_eq!(snapshot.opened_at.keys().collect::<Vec<_>>(), [&a]);
+        assert!(!snapshot.opened_at.contains_key(&b));
+        let kept: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with(".damaged-recent-"))
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(fs::read(root.join(&kept[0])).unwrap(), damaged);
+        assert_eq!(
+            recent_file(data.path())["openedAt"][&a],
+            snapshot.opened_at[&a]
+        );
+    }
+}
+
+#[test]
+fn opening_records_drop_unknown_projects_and_never_block_switching() {
+    let data = tempdir().unwrap();
+    let hub = Projects::open(data.path()).unwrap();
+    let a = hub
+        .create("A".into(), "".into())
+        .unwrap()
+        .active_id
+        .unwrap();
+    let b = id_of(&hub.create("B".into(), "".into()).unwrap(), "B");
+    drop(hub);
+    let root = data.path().join("projects");
+    let stray = Uuid::new_v4().to_string();
+    fs::write(
+        root.join("recent.json"),
+        format!(r#"{{"version":1,"openedAt":{{"{stray}":1,"{b}":2}}}}"#),
+    )
+    .unwrap();
+    let hub = Projects::open(data.path()).unwrap();
+    let opened = hub.snapshot().unwrap().opened_at;
+    assert_eq!(opened[&b], 2);
+    assert!(opened.contains_key(&a) && !opened.contains_key(&stray));
+
+    fs::remove_file(root.join("recent.json")).unwrap();
+    fs::create_dir(root.join("recent.json")).unwrap();
+    let switched = hub.switch(&b).unwrap();
+    assert_eq!(switched.active_id.as_deref(), Some(b.as_str()));
+    assert!(switched.opened_at[&b] > 2);
 }
 
 #[test]

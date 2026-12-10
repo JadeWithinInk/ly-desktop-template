@@ -124,7 +124,7 @@ mod tests {
         }
         assert_eq!(fs::read_dir(root.join("portable")).unwrap().count(), 1);
         assert_eq!(fs::read_dir(root.join("local")).unwrap().count(), 1);
-        assert_eq!(fs::read_dir(&hub.0.root).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&hub.0.root).unwrap().count(), 3);
     }
 
     #[cfg(windows)]
@@ -246,6 +246,6 @@ mod tests {
         assert!(project.portable_dir("notes").is_err());
         assert!(project.local_dir("cache").is_err());
         assert!(!root.exists());
-        assert_eq!(fs::read_dir(&hub.0.root).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&hub.0.root).unwrap().count(), 2);
     }
 }

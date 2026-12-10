@@ -3,6 +3,7 @@ mod context;
 mod events;
 mod launch;
 mod package;
+mod recent;
 
 pub use commands::*;
 pub use context::ProjectContext;
@@ -10,6 +11,7 @@ pub use events::*;
 pub use launch::*;
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -29,6 +31,7 @@ pub struct Project {
 pub struct Snapshot {
     projects: Vec<Project>,
     active_id: Option<String>,
+    opened_at: BTreeMap<String, u64>,
     revision: u64,
 }
 
@@ -191,9 +194,15 @@ impl Projects {
             Err(err) => return Err(err),
         };
         let active_id = saved.filter(|id| projects.iter().any(|p| p.id == *id));
+        let mut opened_at = recent::load(&root, &projects);
+        if let Some(id) = &active_id {
+            opened_at.insert(id.clone(), recent::now());
+            recent::save(&root, &opened_at);
+        }
         let state = Snapshot {
             projects,
             active_id,
+            opened_at,
             revision: 0,
         };
         Ok(Self(Arc::new(Inner {
@@ -242,6 +251,7 @@ impl Projects {
                 return Err(e);
             }
             state.active_id = Some(project.id.clone());
+            self.record_opened(&mut state, &project.id);
         }
         state.projects.push(project);
         state
@@ -273,6 +283,7 @@ impl Projects {
         metadata(&self.dir(id)?)?;
         self.save_current(Some(id))?;
         state.active_id = Some(id.to_owned());
+        self.record_opened(&mut state, id);
         Ok(self.commit(&mut state))
     }
 
@@ -314,6 +325,7 @@ impl Projects {
             state.active_id = None;
         }
         state.projects.remove(idx);
+        self.forget_opened(&mut state, id);
         let snapshot = self.commit(&mut state);
         drop(state);
         if let Err(err) = fs::remove_dir_all(&trash) {
