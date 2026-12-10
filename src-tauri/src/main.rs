@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod example_note;
 mod licensing;
 mod logging;
 mod mcp;
@@ -108,6 +109,8 @@ fn run() -> tauri::Result<()> {
             licensing::license_status,
             licensing::license_activate,
             licensing::license_sync,
+            example_note::example_note_read,
+            example_note::example_note_write,
             projects::projects_list,
             projects::projects_create,
             projects::projects_rename,

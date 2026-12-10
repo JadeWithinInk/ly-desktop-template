@@ -27,7 +27,7 @@ Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust
 ## 派生新产品
 
 - [初始化名称、应用标识与图标](docs/initialization.md)。初始化后在 [modules.tsx](src/app/modules.tsx) 注册产品页面。
-- [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目目录保存可迁移的资源。
+- [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目上下文读写随项目迁移的资源和仅限本机的数据，写法见 [example_note.rs](src-tauri/src/example_note.rs)。
 - [软件授权](docs/licensing.md)。配置外部 Grantmint 服务后可激活和续期，授权状态通过非阻塞提示呈现。
 - [本机 MCP](docs/mcp.md)。默认关闭，设置页可启停和设置端口。空模板的工具清单为空。
 - [在线更新](docs/updating.md)。更新由产品配置，后台检查，用户决定何时安装。

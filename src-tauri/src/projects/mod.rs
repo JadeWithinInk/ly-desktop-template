@@ -1,7 +1,9 @@
 mod commands;
+mod context;
 mod package;
 
 pub use commands::*;
+pub use context::ProjectContext;
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -63,7 +65,7 @@ fn check_real(path: &Path) -> io::Result<fs::Metadata> {
     Ok(m)
 }
 
-pub(super) fn atomic_file<T>(
+pub fn atomic_file<T>(
     target: &Path,
     write: impl FnOnce(&mut File) -> io::Result<T>,
 ) -> io::Result<T> {

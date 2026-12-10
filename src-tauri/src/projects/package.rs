@@ -32,7 +32,7 @@ struct Entry {
     sha256: String,
 }
 
-fn valid_part(s: &str) -> bool {
+pub(super) fn valid_part(s: &str) -> bool {
     let stem = s
         .split('.')
         .next()
