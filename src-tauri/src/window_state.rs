@@ -19,6 +19,21 @@ const FILE: &str = "window-state.json";
 const VERSION: u32 = 1;
 const SPAN: u32 = 100_000;
 const SLACK: f64 = 16.0;
+pub const BROWSER_ARGS_VARIABLE: &str = "LY_DESKTOP_BROWSER_ARGS";
+// 与 wry 在未指定浏览器参数时使用的默认值保持一致
+const DEFAULT_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
+fn browser_args(configured: Option<&str>, debug: bool, extra: Option<String>) -> Option<String> {
+    let extra = extra.filter(|_| debug)?;
+    let extra = extra.trim();
+    if extra.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{} {extra}",
+        configured.unwrap_or(DEFAULT_BROWSER_ARGS)
+    ))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
@@ -207,6 +222,13 @@ pub fn open(app: &AppHandle, root: &Path) -> Result<(), Box<dyn Error>> {
     if placement.is_some() {
         config.visible = false;
         config.center = false;
+    }
+    if let Some(args) = browser_args(
+        config.additional_browser_args.as_deref(),
+        cfg!(debug_assertions),
+        std::env::var(BROWSER_ARGS_VARIABLE).ok(),
+    ) {
+        config.additional_browser_args = Some(args);
     }
     let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
     let initial = match placement {
@@ -400,6 +422,22 @@ mod tests {
 
     fn placed(saved: &Saved, displays: &[Display]) -> Placement {
         place(saved, displays, MIN).expect("应有恢复位置")
+    }
+
+    #[test]
+    fn extra_browser_arguments_apply_to_debug_builds_only() {
+        let extra = || Some(" --remote-debugging-port=0 ".to_string());
+        assert_eq!(
+            browser_args(None, true, extra()).as_deref(),
+            Some(format!("{DEFAULT_BROWSER_ARGS} --remote-debugging-port=0").as_str())
+        );
+        assert_eq!(
+            browser_args(Some("--lang=en"), true, extra()).as_deref(),
+            Some("--lang=en --remote-debugging-port=0")
+        );
+        assert_eq!(browser_args(None, false, extra()), None);
+        assert_eq!(browser_args(None, true, Some("  ".into())), None);
+        assert_eq!(browser_args(None, true, None), None);
     }
 
     #[test]

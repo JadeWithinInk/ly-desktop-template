@@ -32,6 +32,7 @@ export const appVersion: string = JSON.parse(
 ).version;
 
 const DATA_DIR_VARIABLE = "LY_DESKTOP_DATA_DIR";
+const BROWSER_ARGS_VARIABLE = "LY_DESKTOP_BROWSER_ARGS";
 const STARTUP_TIMEOUT = 30_000;
 const EXIT_TIMEOUT = 15_000;
 
@@ -202,8 +203,8 @@ export class Workspace {
       WEBVIEW2_USER_DATA_FOLDER: this.webviewDir,
     };
     delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
-    if (debugging)
-      env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=0";
+    delete env[BROWSER_ARGS_VARIABLE];
+    if (debugging) env[BROWSER_ARGS_VARIABLE] = "--remote-debugging-port=0";
     return env;
   }
 
