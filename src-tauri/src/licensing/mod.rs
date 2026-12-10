@@ -248,16 +248,15 @@ impl LicenseManager {
     }
 
     fn check_highwater(&self, state: &grantmint_offline::VerificationState) -> Result<(), String> {
-        if let Some(high) = self.anchor.accepted.as_ref() {
-            if state.license_id != high.license_id
+        if let Some(high) = self.anchor.accepted.as_ref()
+            && (state.license_id != high.license_id
                 || state.product_id != high.product_id
                 || state.device_key_hash != high.device_key_hash
                 || state.revision < high.revision
                 || state.binding_version != high.binding_version
-                || (state.revision == high.revision && state.serial != high.serial)
-            {
-                return Err("授权状态低于已接受版本，拒绝旧证书回滚".into());
-            }
+                || (state.revision == high.revision && state.serial != high.serial))
+        {
+            return Err("授权状态低于已接受版本，拒绝旧证书回滚".into());
         }
         Ok(())
     }
@@ -398,14 +397,13 @@ fn with_manager<T>(
     let mut guard = manager.lock().map_err(|_| "授权状态锁损坏")?;
     operation(guard.as_mut().map_err(|error| error.clone())?)
 }
-#[tauri::command]
-pub async fn license_status() -> Result<LicenseStatus, String> {
-    tauri::async_runtime::spawn_blocking(|| match with_manager(|manager| Ok(manager.status())) {
-        Ok(status) => Ok(status),
+pub fn current_status() -> LicenseStatus {
+    match with_manager(|manager| Ok(manager.status())) {
+        Ok(status) => status,
         Err(message) => {
             let configured = serde_json::from_str::<Config>(PRODUCT_CONFIG)
                 .is_ok_and(|config| config.keys().is_ok());
-            Ok(LicenseStatus::new(
+            LicenseStatus::new(
                 if configured {
                     "invalid"
                 } else {
@@ -413,11 +411,15 @@ pub async fn license_status() -> Result<LicenseStatus, String> {
                 },
                 message,
                 configured,
-            ))
+            )
         }
-    })
-    .await
-    .map_err(|_| "授权状态任务失败".to_string())?
+    }
+}
+#[tauri::command]
+pub async fn license_status() -> Result<LicenseStatus, String> {
+    tauri::async_runtime::spawn_blocking(current_status)
+        .await
+        .map_err(|_| "授权状态任务失败".to_string())
 }
 mod network;
 #[cfg(test)]

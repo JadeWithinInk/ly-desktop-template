@@ -12,8 +12,16 @@
     "dev:web": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:commands": "node scripts/check-commands.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "test": "vitest run",
+    "smoke": "pnpm build && cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol && playwright test -c smoke",
+    "smoke:run": "playwright test -c smoke",
     "package": "tauri build",
+    "set-version": "node scripts/set-version.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -30,13 +38,21 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
-    "typescript": "7.0.2",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "8.4.2",
     "vitest": "5.1.2",
     "jsdom": "31.0.1",
     "@testing-library/react": "16.3.3",
     "@testing-library/dom": "10.4.2",
     "@testing-library/user-event": "14.6.14",
-    "@testing-library/jest-dom": "8.0.0"
+    "@testing-library/jest-dom": "8.0.0",
+    "@playwright/test": "1.65.2",
+    "eslint": "10.16.0",
+    "@eslint/js": "10.0.1",
+    "typescript-eslint": "8.75.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.0",
+    "prettier": "3.10.2"
   }
 }

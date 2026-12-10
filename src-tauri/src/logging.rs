@@ -1,15 +1,38 @@
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime};
-use flexi_logger::{Age, Cleanup, Criterion, FileSpec, Naming, writers::FileLogWriter};
+use flexi_logger::{
+    Age, Cleanup, Criterion, FileSpec, Naming,
+    writers::{ArcFileLogWriter, FileLogWriter},
+};
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicI32, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicI32, Ordering},
+    },
 };
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 use tracing_subscriber::prelude::*;
 
 pub const CURRENT: &str = "desktop_rCURRENT.txt";
+
+static ACTIVE: OnceLock<(PathBuf, ArcFileLogWriter)> = OnceLock::new();
+
+pub fn is_log_file(name: &str) -> bool {
+    name == CURRENT || archive_date(name).is_some()
+}
+
+pub fn active_dir() -> Option<&'static Path> {
+    ACTIVE.get().map(|(dir, _)| dir.as_path())
+}
+
+pub fn flush() {
+    if let Some((_, writer)) = ACTIVE.get() {
+        let _ = writer.clone().flush();
+    }
+}
 
 fn archive_date(name: &str) -> Option<NaiveDate> {
     let stem = name.strip_prefix("desktop_r")?.strip_suffix(".txt")?;
@@ -33,10 +56,9 @@ fn prune(dir: &Path, today: NaiveDate, days: u16) -> std::io::Result<()> {
                 .to_str()
                 .and_then(archive_date)
                 .is_some_and(|d| d < earliest)
+            && let Err(e) = fs::remove_file(entry.path())
         {
-            if let Err(e) = fs::remove_file(entry.path()) {
-                eprintln!("归档清理失败：{e}");
-            }
+            eprintln!("归档清理失败：{e}");
         }
     }
     Ok(())
@@ -62,6 +84,7 @@ pub fn initialize(
             Cleanup::Never,
         )
         .try_build_with_handle()?;
+    let active = (dir.clone(), writer.clone());
     let last_day = AtomicI32::new(0);
     let layer = tracing_subscriber::fmt::layer()
         .with_ansi(false)
@@ -69,10 +92,9 @@ pub fn initialize(
             let today = Local::now().date_naive();
             if last_day.swap(today.num_days_from_ce(), Ordering::Relaxed)
                 != today.num_days_from_ce()
+                && let Err(e) = prune(&dir, today, days)
             {
-                if let Err(e) = prune(&dir, today, days) {
-                    eprintln!("日志清理失败：{e}");
-                }
+                eprintln!("日志清理失败：{e}");
             }
             writer.clone()
         });
@@ -82,6 +104,8 @@ pub fn initialize(
         )
         .with(layer)
         .try_init()?;
+    let _ = ACTIVE.set(active);
+    crate::crash::install_panic_hook();
     Ok(handle)
 }
 

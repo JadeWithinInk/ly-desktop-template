@@ -8,42 +8,64 @@ import {
   type ReactNode,
 } from "react";
 import { SnackbarProvider, ThemeProvider } from "qing-steel";
+import { listen } from "@tauri-apps/api/event";
 import {
   call,
   desktop,
   errorText,
-  type AppInfo,
-  type License,
+  type CommandArgs,
+  type CommandResult,
+  type CommandWith,
   type Projects,
   type Theme,
-  type Update,
+  projectsChanged,
 } from "../desktop";
+import { useI18n } from "../i18n";
 
-function useDesktopResource<T>(command: string, clearOnError = false) {
+const olderProjects = (next: Projects, current: Projects) =>
+  next.revision < current.revision;
+
+function useDesktopResource<K extends CommandWith<{ args: [] }>>(
+  command: K,
+  clearOnError = false,
+  outdated?: (next: CommandResult<K>, current: CommandResult<K>) => boolean,
+) {
+  type T = CommandResult<K>;
   const [value, setValue] = useState<T | null>(null);
   const [error, setError] = useState("");
   const sequence = useRef(0);
-  const accept = useCallback((next: T) => {
-    sequence.current++;
-    setValue(next);
-    setError("");
-  }, []);
+  const latest = useRef<T | null>(null);
+  const accept = useCallback(
+    (next: T) => {
+      if (latest.current !== null && outdated?.(next, latest.current)) return;
+      latest.current = next;
+      sequence.current++;
+      setValue(next);
+      setError("");
+    },
+    [outdated],
+  );
   const refresh = useCallback(async () => {
     if (!desktop) return;
     const current = ++sequence.current;
     try {
-      const result = await call<T>(command);
+      const result = await call(command);
       if (sequence.current === current) accept(result);
     } catch (cause) {
       if (sequence.current === current) {
-        if (clearOnError) setValue(null);
+        if (clearOnError) {
+          latest.current = null;
+          setValue(null);
+        }
         setError(errorText(cause));
       }
     }
   }, [command, accept, clearOnError]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 挂载与命令变化时拉取最新数据；setState 在异步结果返回后才发生
     void refresh();
     return () => {
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 需要读取卸载时的最新序号，使在途请求作废
       sequence.current++;
     };
   }, [refresh]);
@@ -51,33 +73,50 @@ function useDesktopResource<T>(command: string, clearOnError = false) {
 }
 
 function useDesktopState() {
-  const projects = useDesktopResource<Projects>("projects_list");
-  const settings = useDesktopResource<{ theme: Theme }>("get_settings");
-  const license = useDesktopResource<License>("license_status");
-  const update = useDesktopResource<Update>("update_check", true);
-  const info = useDesktopResource<AppInfo>("app_info");
+  const projects = useDesktopResource("projects_list", false, olderProjects);
+  const settings = useDesktopResource("get_settings");
+  const license = useDesktopResource("license_status");
+  const update = useDesktopResource("update_check", true);
+  const info = useDesktopResource("app_info");
+  const { t } = useI18n();
   const [projectBusy, setProjectBusy] = useState(false);
   const mutating = useRef(false);
-  async function changeProjects(
-    command: string,
-    args?: Record<string, unknown>,
+  async function changeProjects<K extends CommandWith<{ result: Projects }>>(
+    command: K,
+    ...args: CommandArgs<K>
   ) {
-    if (mutating.current) throw new Error("请等待当前项目操作完成。");
+    if (mutating.current) throw new Error(t("shell.projectBusy"));
     mutating.current = true;
     setProjectBusy(true);
     try {
-      projects.accept(await call<Projects>(command, args));
+      projects.accept(await call(command, ...args));
     } finally {
       mutating.current = false;
       setProjectBusy(false);
     }
   }
+  const acceptProjects = projects.accept;
+  useEffect(() => {
+    if (!desktop) return;
+    let live = true;
+    let stop: (() => void) | undefined;
+    void listen<Projects>(projectsChanged, (event) =>
+      acceptProjects(event.payload),
+    )
+      .then((unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      })
+      .catch((e) => console.error(e));
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [acceptProjects]);
   const theme = settings.value?.theme ?? "system";
   async function setTheme(next: Theme) {
     settings.accept(
-      desktop
-        ? await call<{ theme: Theme }>("set_theme", { theme: next })
-        : { theme: next },
+      desktop ? await call("set_theme", { theme: next }) : { theme: next },
     );
   }
   const refreshLicense = license.refresh;
@@ -121,6 +160,7 @@ function useDesktopState() {
 const Context = createContext<ReturnType<typeof useDesktopState> | null>(null);
 export function useApp() {
   const state = useContext(Context);
+  // i18n-exempt 开发期断言，缺少上下文属于编码错误
   if (!state) throw new Error("缺少应用上下文");
   return state;
 }

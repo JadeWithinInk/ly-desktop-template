@@ -21,10 +21,18 @@ Windows 原生构建还需要 MSVC C++ 生成工具和 Windows SDK，桌面运�
 | 界面 | `react` 19.3.1、`react-dom` 19.3.1、[qing-steel 0.11.2 发布包](https://github.com/JadeWithinInk/qing-steel/releases/download/v0.11.2/qing-steel-0.11.2.tgz) |
 | 导航、图标 | `react-router-dom` 7.18.7、`lucide-react` 1.89.0 |
 | 桌面调用、检查与安装更新 | `@tauri-apps/api` 2.13.0（更新操作通过 Rust 命令调用插件） |
-| 开发与构建 | `@tauri-apps/cli` 2.13.0、`typescript` 7.0.2、`vite` 8.4.2、`@vitejs/plugin-react` 6.3.1 |
+| 开发与构建 | `@tauri-apps/cli` 2.13.0、`@typescript/native` 7.0.2（`tsc`）、`vite` 8.4.2、`@vitejs/plugin-react` 6.3.1 |
 | 类型声明 | `@types/node` 26.6.11、`@types/react` 19.3.3、`@types/react-dom` 19.3.0 |
+| 静态检查 | `eslint` 10.16.0、`@eslint/js` 10.0.1、`typescript-eslint` 8.75.0、`eslint-plugin-react-hooks` 7.1.1、`globals` 17.15.0、`typescript` 别名到 `@typescript/typescript6` 6.0.2、`prettier` 3.10.2 |
 | 前端回归 | `vitest` 5.1.2、`jsdom` 31.0.1 |
 | 用户交互测试 | `@testing-library/dom` 10.4.2、`@testing-library/react` 16.3.3、`@testing-library/user-event` 14.6.14、`@testing-library/jest-dom` 8.0.0 |
+| 桌面冒烟测试 | `@playwright/test` 1.65.2（2026-12-10 核对，经 CDP 连接 WebView2，不下载浏览器） |
+
+`typescript-eslint` 暂不支持 TypeScript 7，需要读取 TypeScript 6 的编程接口。因此 `typescript` 包名别名到官方兼容包 `@typescript/typescript6`，仅供 ESLint 使用；`tsc` 类型检查与构建使用别名安装的 `@typescript/native`（TypeScript 7.0.2）。`typescript-eslint` 支持 TypeScript 7.1 的接口后，可改回直接依赖 `typescript`。pnpm 会提示 `@typescript/native` 与 typescript-estree 的可选对等依赖版本不匹配，当前无影响。
+
+ESLint 采用各插件的推荐规则集（`pnpm lint`，警告同样视为失败）。Prettier 使用默认风格，行尾沿用工作区设置，不格式化 Markdown、`src-tauri/` 与手写排版的 `scripts/init-product.mjs`（`pnpm format`、`pnpm format:check`）。
+
+冒烟测试未采用 tauri-driver 与 msedgedriver：后者须与本机 WebView2 Runtime 的版本匹配，而 Runtime 随系统自动更新，各机器版本不同。Playwright 通过 WebView2 自带的远程调试端口连接，没有版本配对问题，理由与用法见[测试](testing.md)。
 
 ## Rust 桌面端
 
@@ -35,14 +43,22 @@ Windows 原生构建还需要 MSVC C++ 生成工具和 Windows SDK，桌面运�
 | 桌面运行与构建 | `tauri` 2.13.0、`tauri-build` 2.8.0（构建依赖） |
 | 在线更新、打开当前日志 | `tauri-plugin-updater` 2.14.1、`tauri-plugin-opener` 2.7.3 |
 | 配置与项目清单 | `serde` 1.0.230、`serde_json` 1.0.157、`uuid` 1.29.3 |
-| 项目包、完整性校验、文件选择 | `zip` 9.9.0、`sha2` 0.11.3、`rfd` 0.18.0 |
+| 项目包与诊断包、完整性校验、文件选择 | `zip` 9.9.0、`sha2` 0.11.3、`rfd` 0.18.0 |
 | 运行日志、文本格式、按日期或大小分卷 | `tracing` 0.1.44、`tracing-subscriber` 0.3.23、`flexi_logger` 0.32.1（`trc` 集成） |
-| MCP、异步运行时、本机 HTTP | `rmcp` 3.13.0、`tokio` 1.54.1、`axum` 0.8.9 |
-| 授权服务请求、Windows 设备身份与 DPAPI | `reqwest` 0.13.5、`windows-sys` 0.101.0 |
+| MCP、异步运行时、本机 HTTP、重复启动的命名管道通知 | `rmcp` 3.13.0、`tokio` 1.54.1、`axum` 0.8.9 |
+| 授权服务请求、Windows 设备身份与 DPAPI、重复启动时切换窗口、窗口最大化与最小化判定 | `reqwest` 0.13.5、`windows-sys` 0.101.0 |
 
 ## 授权 SDK
 
 `grantmint-offline` 暂无稳定发布。沿用 GlueSight 授权客户端已验收的 Git 修订 `7183c40960853a32cb176be2ccb46c7aa75b50fc`。源码清单中的 `0.1.0` 是包内版本。该 SDK 自身的密码学依赖遵循其 Cargo 清单。[SDK 源码清单](https://github.com/JadeWithinInk/grantmint/blob/7183c40960853a32cb176be2ccb46c7aa75b50fc/verifiers/rust/Cargo.toml)
+
+## 单实例
+
+未采用 `tauri-plugin-single-instance`。截至 2.4.4，它在 Windows 上以应用标识（可选附加版本号）命名互斥量和消息窗口，与数据目录无关，会让共用应用标识的调试版与正式版互相挡住。它用 `SendMessageW` 转交以 `|` 拼接的参数（参数本身含 `|` 时会被拆开），已运行实例的主线程卡死时第二个进程会一直阻塞，无法回落到数据目录被占用的提示。模板改用 tokio 命名管道，管道名由应用标识、Windows 会话号和数据目录路径的摘要组成，`.instance.lock` 仍是数据目录独占的依据。
+
+## 窗口状态
+
+未采用 `tauri-plugin-window-state`。截至 2.5.1，它把状态固定存到按应用标识确定的配置目录（`app_config_dir()`，可改的只有文件名），调试版与正式版会共用同一份；写入不是原子的，文件损坏时静默回到默认。它在窗口创建后再调用 `set_position`、`set_size`，启动即显示的窗口会先出现在默认位置再跳走。保存位置只要有一个角落在任一显示器内就照用，不按工作区收回，也不按缩放换算尺寸。模板在 [window_state.rs](../src-tauri/src/window_state.rs) 自行实现，状态保存在数据目录内。
 
 ## 版本与构建
 

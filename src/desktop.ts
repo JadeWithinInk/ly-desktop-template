@@ -1,14 +1,41 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import type { Commands } from "./commands";
+
+type Resolved = {
+  [K in keyof Commands]: {
+    args: Commands[K] extends { args: infer A } ? [args: A] : [];
+    result: Commands[K]["result"];
+  };
+};
+// 接口把映射结果固化为具体成员，泛型封装（如 changeProjects）才能按约束解析参数。
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- 不能改为类型别名，见上一行说明
+interface Signatures extends Resolved {}
+export type Command = keyof Commands;
+export type CommandArgs<K extends Command> = Signatures[K]["args"];
+export type CommandResult<K extends Command> = Signatures[K]["result"];
+export type CommandWith<Shape> = {
+  [K in Command]: Signatures[K] extends Shape ? K : never;
+}[Command];
 
 export const desktop = isTauri();
-export const call = <T>(command: string, args?: Record<string, unknown>) =>
-  invoke<T>(command, args);
+export const call = <K extends Command>(command: K, ...args: CommandArgs<K>) =>
+  invoke<CommandResult<K>>(command, ...args);
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
 export type Theme = "system" | "light" | "dark";
 export type Project = { id: string; name: string; description: string };
-export type Projects = { projects: Project[]; activeId: string | null };
+export type Projects = {
+  projects: Project[];
+  activeId: string | null;
+  openedAt: Record<string, number>;
+  revision: number;
+};
+export const projectsChanged = "projects:changed";
+export const projectsImported = "projects:imported";
+export type PackageImport =
+  | { status: "imported"; file: string; project: Project }
+  | { status: "failed"; file: string; error: string };
 export type AppInfo = {
   name: string;
   version: string;
@@ -23,6 +50,18 @@ export type Update = {
   version?: string;
   notes?: string;
 };
+export const updateProgressChanged = "updates:progress";
+export type UpdateProgress = { revision: number } & (
+  | { phase: "idle" }
+  | {
+      phase: "downloading";
+      version: string;
+      downloaded: number;
+      total: number | null;
+    }
+  | { phase: "installing"; version: string }
+  | { phase: "failed"; version: string; error: string }
+);
 export type License = {
   state:
     | "unconfigured"
@@ -38,3 +77,42 @@ export type License = {
   warningAt: string | null;
   licenseId: string | null;
 };
+export type Settings = { theme: Theme; problem?: string | null };
+export type ModuleSettings<T> = { value: T; problem: string | null };
+export type ExampleSettings = { pageSize: number };
+export type ModuleSettingsTable = { example: ExampleSettings };
+export type ModuleName = keyof ModuleSettingsTable;
+export const moduleSettings = <M extends ModuleName>(module: M) =>
+  call("module_settings_get", { module }) as Promise<
+    ModuleSettings<ModuleSettingsTable[M]>
+  >;
+export const saveModuleSettings = <M extends ModuleName>(
+  module: M,
+  value: ModuleSettingsTable[M],
+) =>
+  call("module_settings_set", { module, value }) as Promise<
+    ModuleSettings<ModuleSettingsTable[M]>
+  >;
+export type ExampleNote = {
+  projectId: string;
+  text: string;
+  savedHereAt: string | null;
+  report: string | null;
+};
+export type TaskStatus = "running" | "succeeded" | "failed" | "cancelled";
+export type Task = {
+  id: number;
+  title: string;
+  module: string;
+  projectId: string | null;
+  projectName: string | null;
+  status: TaskStatus;
+  progress: number | null;
+  step: string;
+  message: string | null;
+  cancelRequested: boolean;
+  startedAt: string;
+  finishedAt: string | null;
+};
+export type Tasks = { tasks: Task[]; revision: number };
+export const tasksChanged = "tasks:changed";

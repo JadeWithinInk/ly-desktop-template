@@ -8,12 +8,16 @@ import {
   useLocation,
 } from "react-router-dom";
 import { AppProvider, useApp } from "./state";
+import { TasksProvider } from "./tasks";
 import { ActionLink } from "./common";
 import { modules } from "./modules";
+import { PackageImports } from "./PackageImports";
 import { desktop } from "../desktop";
+import { I18nProvider, useI18n } from "../i18n";
 import { Sidebar } from "../layout/Sidebar";
 import { Frame } from "../layout/Frame";
 import { ErrorBoundary } from "../layout/ErrorBoundary";
+import { TaskCenter } from "../layout/TaskCenter";
 import { ProjectsPage } from "../pages/ProjectsPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { LicensePage } from "../pages/LicensePage";
@@ -21,8 +25,13 @@ import { AboutPage } from "../pages/AboutPage";
 
 function Home() {
   const { projects, active } = useApp();
+  const { t } = useI18n();
   if (desktop && !projects.value && !projects.error)
-    return <Text as="p" role="status">正在打开工作区…</Text>;
+    return (
+      <Text as="p" role="status">
+        {t("shell.openingWorkspace")}
+      </Text>
+    );
   return (
     <Navigate
       replace
@@ -32,31 +41,41 @@ function Home() {
 }
 function Messages() {
   const { license, update, settings } = useApp();
+  const { t } = useI18n();
   const { pathname } = useLocation();
   const [dismissedUpdate, dismiss] = useState<string>();
   const state = license.value?.state;
   return (
     <>
-      {!desktop && (
-        <Alert tone="info">
-          浏览器预览 · 项目文件、本机授权及系统服务需要桌面应用。
-        </Alert>
-      )}
+      {!desktop && <Alert tone="info">{t("shell.browserPreview")}</Alert>}
       {settings.error && pathname !== "/settings" && (
-        <Alert tone="warn" action={<ActionLink to="/settings">设置</ActionLink>}>
+        <Alert
+          tone="warn"
+          action={<ActionLink to="/settings">{t("shell.settings")}</ActionLink>}
+        >
           {settings.error}
         </Alert>
       )}
       {license.error && pathname !== "/license" && (
-        <Alert tone="warn" action={<ActionLink to="/license">查看授权</ActionLink>}>
-          无法读取授权状态：{license.error}
+        <Alert
+          tone="warn"
+          action={
+            <ActionLink to="/license">{t("shell.viewLicense")}</ActionLink>
+          }
+        >
+          {t("shell.licenseUnreadable", { error: license.error })}
         </Alert>
       )}
       {state &&
         state !== "valid" &&
         state !== "unconfigured" &&
         pathname !== "/license" && (
-          <Alert tone="warn" action={<ActionLink to="/license">查看授权</ActionLink>}>
+          <Alert
+            tone="warn"
+            action={
+              <ActionLink to="/license">{t("shell.viewLicense")}</ActionLink>
+            }
+          >
             {license.value?.message}
           </Alert>
         )}
@@ -65,10 +84,12 @@ function Messages() {
         pathname !== "/about" && (
           <Alert
             tone="info"
-            action={<ActionLink to="/about">查看更新</ActionLink>}
+            action={
+              <ActionLink to="/about">{t("shell.viewUpdate")}</ActionLink>
+            }
             onClose={() => dismiss(update.value?.version)}
           >
-            发现新版本 {update.value.version}
+            {t("update.available", { version: update.value.version ?? "" })}
           </Alert>
         )}
     </>
@@ -79,11 +100,13 @@ function Shell() {
   const contentRef = useRef<HTMLElement>(null);
   return (
     <Frame>
+      <TaskCenter />
       <div className="shell">
         <Sidebar contentRef={contentRef} />
         <main id="main-content" className="main-content" ref={contentRef}>
           <div className="page-content">
             <Messages />
+            <PackageImports />
             <ErrorBoundary key={location.pathname}>
               <Routes>
                 <Route path="/" element={<Home />} />
@@ -105,10 +128,14 @@ function Shell() {
 }
 export default function App() {
   return (
-    <AppProvider>
-      <HashRouter>
-        <Shell />
-      </HashRouter>
-    </AppProvider>
+    <I18nProvider>
+      <AppProvider>
+        <TasksProvider>
+          <HashRouter>
+            <Shell />
+          </HashRouter>
+        </TasksProvider>
+      </AppProvider>
+    </I18nProvider>
   );
 }

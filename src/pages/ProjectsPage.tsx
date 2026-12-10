@@ -8,6 +8,7 @@ import {
   IconButton,
   List,
   ListItem,
+  SegmentedControl,
   Stack,
   Text,
   TextField,
@@ -25,29 +26,44 @@ import {
 } from "lucide-react";
 import { useApp } from "../app/state";
 import { Failure, PageHeading } from "../app/common";
+import { byRecent, openedAt } from "../app/recent";
 import { call, desktop, errorText, type Project } from "../desktop";
+import { useI18n } from "../i18n";
+
+type Order = "name" | "recent";
+const orders = [
+  { value: "name", label: "projects.byName" },
+  { value: "recent", label: "projects.byRecent" },
+] as const;
 
 type Edit =
   { kind: "create" } | { kind: "rename" | "copy" | "delete"; project: Project };
 
 function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
   const { changeProjects, projectBusy } = useApp();
+  const { t } = useI18n();
   const formId = useId();
   const [name, setName] = useState(
     edit.kind === "create"
       ? ""
-      : edit.project.name + (edit.kind === "copy" ? " 副本" : ""),
+      : edit.kind === "copy"
+        ? t("projectDialog.copyName", { name: edit.project.name })
+        : edit.project.name,
   );
   const [description, setDescription] = useState(
     edit.kind === "create" ? "" : edit.project.description,
   );
   const [error, setError] = useState("");
-  const title = {
-    create: "新建项目",
-    rename: "编辑项目",
-    copy: "复制项目",
-    delete: "删除项目",
-  }[edit.kind];
+  const title = t(
+    (
+      {
+        create: "projectDialog.create",
+        rename: "projectDialog.rename",
+        copy: "projectDialog.copy",
+        delete: "projectDialog.delete",
+      } as const
+    )[edit.kind],
+  );
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -94,7 +110,7 @@ function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
       footer={
         <>
           <Button onClick={close} disabled={projectBusy}>
-            取消
+            {t("projectDialog.cancel")}
           </Button>
           <Button
             type="submit"
@@ -103,7 +119,7 @@ function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
             danger={edit.kind === "delete"}
             disabled={projectBusy || (edit.kind !== "delete" && !name.trim())}
           >
-            {edit.kind === "delete" ? "确认删除" : title}
+            {edit.kind === "delete" ? t("projectDialog.confirmDelete") : title}
           </Button>
         </>
       }
@@ -111,12 +127,12 @@ function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
       <form id={formId} className="form-stack" onSubmit={submit}>
         {edit.kind === "delete" ? (
           <Text as="p">
-            删除“{edit.project.name}”及其本机数据？此操作无法撤销。
+            {t("projectDialog.deletePrompt", { name: edit.project.name })}
           </Text>
         ) : (
           <>
             <TextField
-              label="项目名称"
+              label={t("projectDialog.name")}
               required
               autoComplete="off"
               value={name}
@@ -124,7 +140,7 @@ function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
             />
             {edit.kind !== "copy" && (
               <TextField
-                label="项目描述"
+                label={t("projectDialog.description")}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
@@ -142,7 +158,9 @@ export function ProjectsPage() {
   const [edit, setEdit] = useState<Edit | null>(null);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [order, setOrder] = useState<Order>("name");
   const { show } = useSnackbar();
+  const { t, date } = useI18n();
   const busy = projectBusy || exporting;
   const perform = async (operation: () => Promise<unknown>) => {
     setError("");
@@ -155,23 +173,26 @@ export function ProjectsPage() {
   const exportProject = async (id: string) => {
     setExporting(true);
     try {
-      const path = await call<string | null>("projects_export", { id });
-      if (path) show({ tone: "ok", text: "已导出至 " + path });
+      const path = await call("projects_export", { id });
+      if (path) show({ tone: "ok", text: t("projects.exported", { path }) });
     } finally {
       setExporting(false);
     }
   };
-  const list = projects.value?.projects ?? [];
+  const list =
+    order === "recent"
+      ? byRecent(projects.value)
+      : (projects.value?.projects ?? []);
   return (
     <>
-      <PageHeading title="项目">
+      <PageHeading title={t("projects.title")}>
         <Button
           variant="outlined"
           disabled={!desktop || busy}
           onClick={() => void perform(() => changeProjects("projects_import"))}
           leadingIcon={<Upload className="qs-ic" />}
         >
-          导入项目
+          {t("projects.import")}
         </Button>
         <Button
           variant="filled"
@@ -179,38 +200,53 @@ export function ProjectsPage() {
           onClick={() => setEdit({ kind: "create" })}
           leadingIcon={<Plus className="qs-ic" />}
         >
-          新建项目
+          {t("projects.create")}
         </Button>
       </PageHeading>
       <Failure text={error || projects.error} retry={projects.refresh} />
       <Card
-        title="本机项目"
+        title={t("projects.local")}
         actions={
-          <Text variant="label" muted>
-            {list.length} 个项目
-          </Text>
+          <Stack>
+            <SegmentedControl
+              label={t("projects.order")}
+              size="sm"
+              value={order}
+              options={orders.map(({ value, label }) => ({
+                value,
+                label: t(label),
+              }))}
+              onValueChange={(value) =>
+                setOrder(value === "recent" ? "recent" : "name")
+              }
+            />
+            <Text variant="label" muted>
+              {t("projects.count", { count: list.length })}
+            </Text>
+          </Stack>
         }
       >
         {!desktop ? (
           <EmptyState
             icon={<FolderOpen />}
-            title="桌面预览"
-            description="在桌面应用中创建、打开或导入项目。"
+            title={t("projects.preview")}
+            description={t("projects.previewHint")}
           />
         ) : !projects.value ? (
           <Text as="p" role="status">
-            {projects.error ? "项目列表不可用" : "正在读取项目…"}
+            {t(projects.error ? "projects.unavailable" : "projects.loading")}
           </Text>
         ) : list.length === 0 ? (
           <EmptyState
             icon={<FolderOpen />}
-            title="还没有项目"
-            description="新建项目，或从现有项目包导入。"
+            title={t("projects.empty")}
+            description={t("projects.emptyHint")}
           />
         ) : (
           <List className="project-list">
             {list.map((project) => {
               const selected = active?.id === project.id;
+              const opened = openedAt(projects.value, project.id);
               return (
                 <ListItem
                   key={project.id}
@@ -221,7 +257,7 @@ export function ProjectsPage() {
                       {selected && (
                         <>
                           {" "}
-                          <Chip size="sm">当前项目</Chip>
+                          <Chip size="sm">{t("projects.current")}</Chip>
                         </>
                       )}
                     </>
@@ -237,6 +273,12 @@ export function ProjectsPage() {
                       <Text variant="data" muted>
                         {project.id}
                       </Text>
+                      <br />
+                      <Text variant="label" muted>
+                        {opened === undefined
+                          ? t("projects.neverOpened")
+                          : t("projects.lastOpened", { time: date(opened) })}
+                      </Text>
                     </>
                   }
                   leading={<Folder className="qs-ic" />}
@@ -248,26 +290,48 @@ export function ProjectsPage() {
                           disabled={busy}
                           onClick={() =>
                             void perform(() =>
-                              changeProjects("projects_switch", { id: project.id }),
+                              changeProjects("projects_switch", {
+                                id: project.id,
+                              }),
                             )
                           }
                         >
-                          切换
+                          {t("projects.switch")}
                         </Button>
                       )}
                       {(
                         [
-                          { kind: "rename", icon: Pencil, label: "编辑" },
-                          { kind: "copy", icon: Copy, label: "复制" },
-                          { kind: "export", icon: Download, label: "导出" },
-                          { kind: "delete", icon: Trash2, label: "删除" },
+                          {
+                            kind: "rename",
+                            icon: Pencil,
+                            label: "projects.rename",
+                            named: "projects.renameProject",
+                          },
+                          {
+                            kind: "copy",
+                            icon: Copy,
+                            label: "projects.copy",
+                            named: "projects.copyProject",
+                          },
+                          {
+                            kind: "export",
+                            icon: Download,
+                            label: "projects.export",
+                            named: "projects.exportProject",
+                          },
+                          {
+                            kind: "delete",
+                            icon: Trash2,
+                            label: "projects.delete",
+                            named: "projects.deleteProject",
+                          },
                         ] as const
-                      ).map(({ kind, icon: Icon, label }) => (
+                      ).map(({ kind, icon: Icon, label, named }) => (
                         <IconButton
                           key={kind}
                           size="sm"
-                          title={label}
-                          aria-label={label + project.name}
+                          title={t(label)}
+                          aria-label={t(named, { name: project.name })}
                           disabled={busy}
                           onClick={() => {
                             if (kind === "export")

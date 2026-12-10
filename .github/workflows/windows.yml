@@ -15,6 +15,10 @@ jobs:
           node-version-file: .node-version
       - run: npm install --global pnpm@12.28.0
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm check:commands
+      - run: pnpm check:i18n
       - run: pnpm test
       - run: pnpm build
       - run: rustup show active-toolchain
@@ -26,6 +30,15 @@ jobs:
             src-tauri/target
           key: windows-msvc-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock') }}
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features custom-protocol -- -D warnings
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - run: cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - run: pnpm exec tauri bundle --debug --bundles nsis
+      - run: pnpm smoke:run
+      - name: Upload smoke test logs and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-results
+          path: output/smoke
+          if-no-files-found: ignore
