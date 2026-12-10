@@ -55,12 +55,21 @@ export function Frame({ children }: { children: ReactNode }) {
                 <strong>{name}</strong>
               </Text>
               {info.value?.version && (
-                <Text variant="label" muted>{info.value.version}</Text>
+                <Text variant="label" muted>
+                  {info.value.version}
+                </Text>
               )}
               <div data-slot ref={setDetails} />
             </Stack>
           }
-          navigation={<img className="brand-mark" src="/app-icon.png" alt="" draggable={false} />}
+          navigation={
+            <img
+              className="brand-mark"
+              src="/app-icon.png"
+              alt=""
+              draggable={false}
+            />
+          }
           actions={
             <>
               <div data-slot ref={setActions} />
@@ -80,7 +89,11 @@ export function Frame({ children }: { children: ReactNode }) {
                     title={maximized ? "还原" : "最大化"}
                     onClick={() => run(win.toggleMaximize())}
                   >
-                    {maximized ? <Copy className="qs-ic" /> : <Square className="qs-ic" />}
+                    {maximized ? (
+                      <Copy className="qs-ic" />
+                    ) : (
+                      <Square className="qs-ic" />
+                    )}
                   </IconButton>
                   <IconButton
                     size="sm"

@@ -34,7 +34,13 @@ export function Failure({ text, retry }: { text: string; retry?: () => void }) {
     </Alert>
   );
 }
-export function ActionLink({ to, children }: { to: string; children: ReactNode }) {
+export function ActionLink({
+  to,
+  children,
+}: {
+  to: string;
+  children: ReactNode;
+}) {
   return (
     <Button asChild variant="text" size="sm">
       <Link to={to}>{children}</Link>

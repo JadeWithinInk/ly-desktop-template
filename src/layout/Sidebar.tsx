@@ -20,12 +20,17 @@ const items = [
   group,
 }));
 
-export function Sidebar({ contentRef }: { contentRef: RefObject<HTMLElement | null> }) {
+export function Sidebar({
+  contentRef,
+}: {
+  contentRef: RefObject<HTMLElement | null>;
+}) {
   const { projects: snapshot, active, changeProjects, projectBusy } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const current = items.find(({ value }) => matchPath(value, pathname))?.value ?? "";
+  const current =
+    items.find(({ value }) => matchPath(value, pathname))?.value ?? "";
   const { show } = useSnackbar();
   return (
     <NavigationDrawer
@@ -38,26 +43,28 @@ export function Sidebar({ contentRef }: { contentRef: RefObject<HTMLElement | nu
       expandLabel="展开侧栏"
       collapseLabel="收起侧栏"
       renderLink={({ href, ...props }) => <Link to={href} {...props} />}
-      header={!collapsed && (
-        <div className="project-switch">
-          <Select
-            label="当前项目"
-            placeholder="未选择项目"
-            value={active?.id ?? ""}
-            disabled={!snapshot.value?.projects.length || projectBusy}
-            options={(snapshot.value?.projects ?? []).map((p) => ({
-              value: p.id,
-              label: p.name,
-            }))}
-            onValueChange={(id) => {
-              if (id !== active?.id)
-                void changeProjects("projects_switch", { id })
-                  .then(() => navigate(modules[0]?.path ?? "/projects"))
-                  .catch((e) => show({ text: errorText(e), tone: "ng" }));
-            }}
-          />
-        </div>
-      )}
+      header={
+        !collapsed && (
+          <div className="project-switch">
+            <Select
+              label="当前项目"
+              placeholder="未选择项目"
+              value={active?.id ?? ""}
+              disabled={!snapshot.value?.projects.length || projectBusy}
+              options={(snapshot.value?.projects ?? []).map((p) => ({
+                value: p.id,
+                label: p.name,
+              }))}
+              onValueChange={(id) => {
+                if (id !== active?.id)
+                  void changeProjects("projects_switch", { id })
+                    .then(() => navigate(modules[0]?.path ?? "/projects"))
+                    .catch((e) => show({ text: errorText(e), tone: "ng" }));
+              }}
+            />
+          </div>
+        )
+      }
     />
   );
 }

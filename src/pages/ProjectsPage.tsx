@@ -248,7 +248,9 @@ export function ProjectsPage() {
                           disabled={busy}
                           onClick={() =>
                             void perform(() =>
-                              changeProjects("projects_switch", { id: project.id }),
+                              changeProjects("projects_switch", {
+                                id: project.id,
+                              }),
                             )
                           }
                         >

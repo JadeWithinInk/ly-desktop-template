@@ -21,10 +21,15 @@ Windows 原生构建还需要 MSVC C++ 生成工具和 Windows SDK，桌面运�
 | 界面 | `react` 19.3.1、`react-dom` 19.3.1、[qing-steel 0.11.2 发布包](https://github.com/JadeWithinInk/qing-steel/releases/download/v0.11.2/qing-steel-0.11.2.tgz) |
 | 导航、图标 | `react-router-dom` 7.18.6、`lucide-react` 1.78.0 |
 | 桌面调用、检查与安装更新 | `@tauri-apps/api` 2.12.5（更新操作通过 Rust 命令调用插件） |
-| 开发与构建 | `@tauri-apps/cli` 2.12.6、`typescript` 7.0.2、`vite` 8.3.8、`@vitejs/plugin-react` 6.3.0 |
+| 开发与构建 | `@tauri-apps/cli` 2.12.6、`@typescript/native` 7.0.2（`tsc`）、`vite` 8.3.8、`@vitejs/plugin-react` 6.3.0 |
 | 类型声明 | `@types/node` 26.6.6、`@types/react` 19.3.0、`@types/react-dom` 19.3.0 |
+| 静态检查 | `eslint` 10.16.0、`@eslint/js` 10.0.1、`typescript-eslint` 8.75.0、`eslint-plugin-react-hooks` 7.1.1、`globals` 17.15.0、`typescript` 别名到 `@typescript/typescript6` 6.0.2、`prettier` 3.10.2 |
 | 前端回归 | `vitest` 5.1.1、`jsdom` 31.0.1 |
 | 用户交互测试 | `@testing-library/dom` 10.4.2、`@testing-library/react` 16.3.3、`@testing-library/user-event` 14.6.13、`@testing-library/jest-dom` 8.0.0 |
+
+`typescript-eslint` 暂不支持 TypeScript 7，需要读取 TypeScript 6 的编程接口。因此 `typescript` 包名别名到官方兼容包 `@typescript/typescript6`，仅供 ESLint 使用；`tsc` 类型检查与构建使用别名安装的 `@typescript/native`（TypeScript 7.0.2）。`typescript-eslint` 支持 TypeScript 7.1 的接口后，可改回直接依赖 `typescript`。pnpm 会提示 `@typescript/native` 与 typescript-estree 的可选对等依赖版本不匹配，当前无影响。
+
+ESLint 采用各插件的推荐规则集（`pnpm lint`，警告同样视为失败）。Prettier 使用默认风格，行尾沿用工作区设置，不格式化 Markdown、`src-tauri/` 与手写排版的 `scripts/init-product.mjs`（`pnpm format`、`pnpm format:check`）。
 
 ## Rust 桌面端
 

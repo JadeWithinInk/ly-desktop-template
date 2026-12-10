@@ -57,9 +57,7 @@ export function AboutPage() {
           disabled={!desktop}
           onClick={() => {
             setError("");
-            void call("open_current_log").catch((e) =>
-              setError(errorText(e)),
-            );
+            void call("open_current_log").catch((e) => setError(errorText(e)));
           }}
         >
           打开当前日志
@@ -74,11 +72,15 @@ export function AboutPage() {
               : update.value?.status === "unconfigured"
                 ? "此应用尚未配置更新源。"
                 : desktop
-                  ? (update.error ? "未取得可用更新。" : "等待更新检查结果。")
+                  ? update.error
+                    ? "未取得可用更新。"
+                    : "等待更新检查结果。"
                   : "在桌面应用中检查更新。"}
         </Text>
         {update.value?.notes && (
-          <Text as="p" className="release-notes">{update.value.notes}</Text>
+          <Text as="p" className="release-notes">
+            {update.value.notes}
+          </Text>
         )}
         <Failure text={update.error} />
         <Stack>
@@ -110,7 +112,10 @@ export function AboutPage() {
           }}
           footer={
             <>
-              <Button disabled={installing} onClick={() => setConfirmVersion(undefined)}>
+              <Button
+                disabled={installing}
+                onClick={() => setConfirmVersion(undefined)}
+              >
                 稍后
               </Button>
               <Button

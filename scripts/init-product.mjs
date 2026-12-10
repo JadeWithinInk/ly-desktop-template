@@ -39,6 +39,7 @@ function renamePackage(text, table, oldName, newName) {
 function plan() {
   const { name, package: pkg, identifier } = values;
   if (!name || !name.trim() || name !== name.trim() || name.length > 100 ||
+      // eslint-disable-next-line no-control-regex -- Windows 文件名禁用控制字符
       /[<>:"/\\|?*\u0000-\u001f]/u.test(name) || /[ .]$/.test(name)) fail("产品名须为合法的 Windows 显示名称。");
   if (!pkg || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(pkg) || pkg.length > 64 ||
       /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(pkg)) fail("包名使用小写字母、数字与连字符。");
