@@ -112,6 +112,7 @@ public static class SmokeWindows {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 }
 "@
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 $target = [uint32]$env:SMOKE_PID
 [SmokeWindows]::EnumWindows({ param($window, $data)
   $owner = [uint32]0
