@@ -1,15 +1,38 @@
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime};
-use flexi_logger::{Age, Cleanup, Criterion, FileSpec, Naming, writers::FileLogWriter};
+use flexi_logger::{
+    Age, Cleanup, Criterion, FileSpec, Naming,
+    writers::{ArcFileLogWriter, FileLogWriter},
+};
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicI32, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicI32, Ordering},
+    },
 };
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 use tracing_subscriber::prelude::*;
 
 pub const CURRENT: &str = "desktop_rCURRENT.txt";
+
+static ACTIVE: OnceLock<(PathBuf, ArcFileLogWriter)> = OnceLock::new();
+
+pub fn is_log_file(name: &str) -> bool {
+    name == CURRENT || archive_date(name).is_some()
+}
+
+pub fn active_dir() -> Option<&'static Path> {
+    ACTIVE.get().map(|(dir, _)| dir.as_path())
+}
+
+pub fn flush() {
+    if let Some((_, writer)) = ACTIVE.get() {
+        let _ = writer.clone().flush();
+    }
+}
 
 fn archive_date(name: &str) -> Option<NaiveDate> {
     let stem = name.strip_prefix("desktop_r")?.strip_suffix(".txt")?;
@@ -61,6 +84,7 @@ pub fn initialize(
             Cleanup::Never,
         )
         .try_build_with_handle()?;
+    let active = (dir.clone(), writer.clone());
     let last_day = AtomicI32::new(0);
     let layer = tracing_subscriber::fmt::layer()
         .with_ansi(false)
@@ -80,6 +104,8 @@ pub fn initialize(
         )
         .with(layer)
         .try_init()?;
+    let _ = ACTIVE.set(active);
+    crate::crash::install_panic_hook();
     Ok(handle)
 }
 

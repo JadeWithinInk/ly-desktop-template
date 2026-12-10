@@ -4,6 +4,7 @@ import { FileText } from "lucide-react";
 import { Failure, PageHeading } from "../app/common";
 import { useApp } from "../app/state";
 import { call, desktop, errorText } from "../desktop";
+import { DiagnosticsCard } from "./DiagnosticsCard";
 import { UpdateCard } from "./UpdateCard";
 
 export function AboutPage() {
@@ -44,6 +45,7 @@ export function AboutPage() {
           打开当前日志
         </Button>
       </Card>
+      <DiagnosticsCard />
       <UpdateCard />
       <Failure text={error} />
     </>

@@ -69,6 +69,24 @@ pub fn example_note_write(
         .map_err(|err| err.to_string())
 }
 
+pub struct NoteDiagnostics(pub Projects);
+
+impl crate::diagnostics::DiagnosticsModule for NoteDiagnostics {
+    const NAME: &'static str = MODULE;
+
+    fn collect(&self, files: &mut crate::diagnostics::ModuleFiles) -> Result<(), String> {
+        let note = load_current(&self.0).map_err(|err| err.to_string())?;
+        files.add_json(
+            "summary.json",
+            &serde_json::json!({
+                "currentProjectId": note.as_ref().map(|n| &n.project_id),
+                "noteChars": note.as_ref().map(|n| n.text.chars().count()),
+                "savedHere": note.as_ref().map(|n| n.saved_here_at.is_some()),
+            }),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

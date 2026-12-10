@@ -174,6 +174,10 @@ impl Mcp {
         Ok(Self::status_for(server.as_ref(), port))
     }
 
+    pub async fn status(&self, configured_port: u16) -> Status {
+        Self::status_for(self.server.lock().await.as_ref(), configured_port)
+    }
+
     fn live_port(running: Option<&Running>) -> Option<u16> {
         running.filter(|r| !r.handle.is_finished()).map(|r| r.port)
     }
@@ -193,8 +197,7 @@ pub async fn mcp_status(
     state: tauri::State<'_, Mcp>,
     prefs: tauri::State<'_, Preferences>,
 ) -> Result<Status, String> {
-    let server = state.server.lock().await;
-    Ok(Mcp::status_for(server.as_ref(), prefs.get().mcp_port))
+    Ok(state.status(prefs.get().mcp_port).await)
 }
 
 #[tauri::command]
