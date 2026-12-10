@@ -30,6 +30,7 @@ export function reportError(
   sent++;
   const stack = [
     error instanceof Error ? error.stack : undefined,
+    // i18n-exempt 写入运行日志，日志内容保持中文
     componentStack ? `组件栈：${componentStack}` : undefined,
   ]
     .filter(Boolean)

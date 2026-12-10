@@ -13,6 +13,7 @@ import { ActionLink } from "./common";
 import { modules } from "./modules";
 import { PackageImports } from "./PackageImports";
 import { desktop } from "../desktop";
+import { I18nProvider, useI18n } from "../i18n";
 import { Sidebar } from "../layout/Sidebar";
 import { Frame } from "../layout/Frame";
 import { ErrorBoundary } from "../layout/ErrorBoundary";
@@ -24,10 +25,11 @@ import { AboutPage } from "../pages/AboutPage";
 
 function Home() {
   const { projects, active } = useApp();
+  const { t } = useI18n();
   if (desktop && !projects.value && !projects.error)
     return (
       <Text as="p" role="status">
-        正在打开工作区…
+        {t("shell.openingWorkspace")}
       </Text>
     );
   return (
@@ -39,20 +41,17 @@ function Home() {
 }
 function Messages() {
   const { license, update, settings } = useApp();
+  const { t } = useI18n();
   const { pathname } = useLocation();
   const [dismissedUpdate, dismiss] = useState<string>();
   const state = license.value?.state;
   return (
     <>
-      {!desktop && (
-        <Alert tone="info">
-          浏览器预览 · 项目文件、本机授权及系统服务需要桌面应用。
-        </Alert>
-      )}
+      {!desktop && <Alert tone="info">{t("shell.browserPreview")}</Alert>}
       {settings.error && pathname !== "/settings" && (
         <Alert
           tone="warn"
-          action={<ActionLink to="/settings">设置</ActionLink>}
+          action={<ActionLink to="/settings">{t("shell.settings")}</ActionLink>}
         >
           {settings.error}
         </Alert>
@@ -60,9 +59,11 @@ function Messages() {
       {license.error && pathname !== "/license" && (
         <Alert
           tone="warn"
-          action={<ActionLink to="/license">查看授权</ActionLink>}
+          action={
+            <ActionLink to="/license">{t("shell.viewLicense")}</ActionLink>
+          }
         >
-          无法读取授权状态：{license.error}
+          {t("shell.licenseUnreadable", { error: license.error })}
         </Alert>
       )}
       {state &&
@@ -71,7 +72,9 @@ function Messages() {
         pathname !== "/license" && (
           <Alert
             tone="warn"
-            action={<ActionLink to="/license">查看授权</ActionLink>}
+            action={
+              <ActionLink to="/license">{t("shell.viewLicense")}</ActionLink>
+            }
           >
             {license.value?.message}
           </Alert>
@@ -81,10 +84,12 @@ function Messages() {
         pathname !== "/about" && (
           <Alert
             tone="info"
-            action={<ActionLink to="/about">查看更新</ActionLink>}
+            action={
+              <ActionLink to="/about">{t("shell.viewUpdate")}</ActionLink>
+            }
             onClose={() => dismiss(update.value?.version)}
           >
-            发现新版本 {update.value.version}
+            {t("update.available", { version: update.value.version ?? "" })}
           </Alert>
         )}
     </>
@@ -123,12 +128,14 @@ function Shell() {
 }
 export default function App() {
   return (
-    <AppProvider>
-      <TasksProvider>
-        <HashRouter>
-          <Shell />
-        </HashRouter>
-      </TasksProvider>
-    </AppProvider>
+    <I18nProvider>
+      <AppProvider>
+        <TasksProvider>
+          <HashRouter>
+            <Shell />
+          </HashRouter>
+        </TasksProvider>
+      </AppProvider>
+    </I18nProvider>
   );
 }

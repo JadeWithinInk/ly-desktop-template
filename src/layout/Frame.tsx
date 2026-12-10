@@ -4,10 +4,12 @@ import { Copy, Minus, Square, X } from "lucide-react";
 import { AppBar, IconButton, Stack, Text, useSnackbar } from "qing-steel";
 import { useApp } from "../app/state";
 import { desktop, errorText } from "../desktop";
+import { useI18n } from "../i18n";
 import { TitlebarSlots } from "./TitlebarContent";
 
 export function Frame({ children }: { children: ReactNode }) {
   const { info } = useApp();
+  const { t } = useI18n();
   const name = info.value?.name ?? document.title;
   const { show } = useSnackbar();
   const [details, setDetails] = useState<HTMLDivElement | null>(null);
@@ -77,16 +79,18 @@ export function Frame({ children }: { children: ReactNode }) {
                 <Stack wrap={false}>
                   <IconButton
                     size="sm"
-                    aria-label="最小化"
-                    title="最小化"
+                    aria-label={t("window.minimize")}
+                    title={t("window.minimize")}
                     onClick={() => run(win.minimize())}
                   >
                     <Minus className="qs-ic" />
                   </IconButton>
                   <IconButton
                     size="sm"
-                    aria-label={maximized ? "还原" : "最大化"}
-                    title={maximized ? "还原" : "最大化"}
+                    aria-label={t(
+                      maximized ? "window.restore" : "window.maximize",
+                    )}
+                    title={t(maximized ? "window.restore" : "window.maximize")}
                     onClick={() => run(win.toggleMaximize())}
                   >
                     {maximized ? (
@@ -98,8 +102,8 @@ export function Frame({ children }: { children: ReactNode }) {
                   <IconButton
                     size="sm"
                     tone="danger"
-                    aria-label="关闭窗口"
-                    title="关闭窗口"
+                    aria-label={t("window.close")}
+                    title={t("window.close")}
                     onClick={() => run(win.close())}
                   >
                     <X className="qs-ic" />

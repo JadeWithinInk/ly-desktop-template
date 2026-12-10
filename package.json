@@ -16,6 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:commands": "node scripts/check-commands.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "test": "vitest run",
     "smoke": "pnpm build && cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol && playwright test -c smoke",
     "smoke:run": "playwright test -c smoke",

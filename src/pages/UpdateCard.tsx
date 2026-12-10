@@ -10,8 +10,7 @@ import {
   updateProgressChanged,
   type UpdateProgress,
 } from "../desktop";
-
-const size = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MB`;
+import { useI18n } from "../i18n";
 
 function useUpdateProgress() {
   const [progress, setProgress] = useState<UpdateProgress>();
@@ -45,6 +44,7 @@ function useUpdateProgress() {
 }
 
 function InstallProgress({ progress }: { progress?: UpdateProgress }) {
+  const { t, number, bytes } = useI18n();
   if (progress?.phase === "downloading") {
     const { version, downloaded, total } = progress;
     const percent = total
@@ -53,14 +53,19 @@ function InstallProgress({ progress }: { progress?: UpdateProgress }) {
     return (
       <Stack direction="column" align="stretch">
         <Progress
-          label="更新下载进度"
+          label={t("update.downloadProgress")}
           value={total ? Math.min(downloaded, total) : undefined}
           max={total ?? undefined}
         />
         <Text as="p" role="status">
           {percent === null
-            ? `正在下载 ${version}：已下载 ${size(downloaded)}`
-            : `正在下载 ${version}：${percent}%（${size(downloaded)} / ${size(total!)}）`}
+            ? t("update.downloaded", { version, downloaded: bytes(downloaded) })
+            : t("update.downloading", {
+                version,
+                percent: number(percent / 100, { style: "percent" }),
+                downloaded: bytes(downloaded),
+                total: bytes(total!),
+              })}
         </Text>
       </Stack>
     );
@@ -68,10 +73,9 @@ function InstallProgress({ progress }: { progress?: UpdateProgress }) {
   if (progress?.phase === "installing")
     return (
       <Stack direction="column" align="stretch">
-        <Progress label="更新安装进度" />
+        <Progress label={t("update.installProgress")} />
         <Text as="p" role="status">
-          {progress.version}{" "}
-          下载完成，正在校验更新包签名。校验通过后应用会自动关闭并运行安装程序，安装完成后重新打开。
+          {t("update.installing", { version: progress.version })}
         </Text>
       </Stack>
     );
@@ -85,6 +89,7 @@ export function UpdateCard() {
   const [starting, setStarting] = useState(false);
   const [confirmVersion, setConfirmVersion] = useState<string>();
   const [error, setError] = useState("");
+  const { t } = useI18n();
   const busy =
     starting ||
     progress?.phase === "downloading" ||
@@ -110,19 +115,21 @@ export function UpdateCard() {
     }
   };
   return (
-    <Card title="在线更新">
+    <Card title={t("update.title")}>
       <Text as="p">
         {update.value?.status === "available"
-          ? "发现新版本 " + update.value.version
-          : update.value?.status === "current"
-            ? "当前已是最新版本"
-            : update.value?.status === "unconfigured"
-              ? "此应用尚未配置更新源。"
-              : desktop
-                ? update.error
-                  ? "未取得可用更新。"
-                  : "等待更新检查结果。"
-                : "在桌面应用中检查更新。"}
+          ? t("update.available", { version: update.value.version ?? "" })
+          : t(
+              update.value?.status === "current"
+                ? "update.current"
+                : update.value?.status === "unconfigured"
+                  ? "update.unconfigured"
+                  : desktop
+                    ? update.error
+                      ? "update.unavailable"
+                      : "update.waiting"
+                    : "update.browser",
+            )}
       </Text>
       {update.value?.notes && (
         <Text as="p" className="release-notes">
@@ -133,7 +140,10 @@ export function UpdateCard() {
       <Failure text={update.error} />
       {failure.error && (
         <Failure
-          text={`${failure.version} 未安装，继续使用当前版本。${failure.error}`}
+          text={t("update.failed", {
+            version: failure.version,
+            error: failure.error,
+          })}
           retry={
             busy || checking ? undefined : () => void install(failure.version)
           }
@@ -145,7 +155,7 @@ export function UpdateCard() {
           disabled={!desktop || checking || busy}
           onClick={() => void check()}
         >
-          {checking ? "正在检查…" : "检查更新"}
+          {t(checking ? "update.checking" : "update.check")}
         </Button>
         {update.value?.status === "available" && (
           <Button
@@ -153,20 +163,22 @@ export function UpdateCard() {
             onClick={() => setConfirmVersion(update.value?.version)}
             disabled={busy || checking}
           >
-            {busy ? "正在更新…" : "安装更新"}
+            {t(busy ? "update.updating" : "update.install")}
           </Button>
         )}
       </Stack>
       {confirmVersion && confirmVersion === update.value?.version && (
         <Dialog
           open
-          title="下载并安装更新？"
+          title={t("update.confirmTitle")}
           onOpenChange={(open) => {
             if (!open) setConfirmVersion(undefined);
           }}
           footer={
             <>
-              <Button onClick={() => setConfirmVersion(undefined)}>稍后</Button>
+              <Button onClick={() => setConfirmVersion(undefined)}>
+                {t("update.later")}
+              </Button>
               <Button
                 variant="filled"
                 disabled={busy}
@@ -175,13 +187,12 @@ export function UpdateCard() {
                   void install(confirmVersion);
                 }}
               >
-                下载并安装
+                {t("update.confirm")}
               </Button>
             </>
           }
         >
-          应用将下载 {confirmVersion}{" "}
-          更新包并校验签名，下载期间可以继续使用。校验通过后应用会自动关闭并运行安装程序，安装完成后重新打开，请先保存正在编辑的内容。
+          {t("update.confirmBody", { version: confirmVersion })}
         </Dialog>
       )}
     </Card>

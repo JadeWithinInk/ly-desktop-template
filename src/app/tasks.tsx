@@ -17,16 +17,20 @@ import {
   type Task,
   type Tasks,
 } from "../desktop";
+import { useI18n } from "../i18n";
 
 function useTaskState() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const latest = useRef<Tasks | null>(null);
   const announced = useRef<Set<number> | null>(null);
   const { show } = useSnackbar();
+  const { t } = useI18n();
   const notify = useRef(show);
+  const text = useRef(t);
   useEffect(() => {
     notify.current = show;
-  }, [show]);
+    text.current = t;
+  }, [show, t]);
   const accept = useCallback((next: Tasks) => {
     if (latest.current && next.revision < latest.current.revision) return;
     latest.current = next;
@@ -40,15 +44,22 @@ function useTaskState() {
     for (const task of ended) {
       if (seen.has(task.id)) continue;
       seen.add(task.id);
+      const t = text.current;
       if (task.status === "succeeded")
         notify.current({
           tone: "ok",
-          text: `${task.title}：${task.message || "已完成"}`,
+          text: t("tasks.doneNotice", {
+            title: task.title,
+            message: task.message || t("tasks.succeeded"),
+          }),
         });
       else if (task.status === "failed")
         notify.current({
           tone: "ng",
-          text: `${task.title}失败：${task.message ?? "未知原因"}`,
+          text: t("tasks.failedNotice", {
+            title: task.title,
+            reason: task.message ?? t("tasks.unknownReason"),
+          }),
         });
     }
   }, []);
@@ -88,6 +99,7 @@ function useTaskState() {
 const Context = createContext<ReturnType<typeof useTaskState> | null>(null);
 export function useTasks() {
   const state = useContext(Context);
+  // i18n-exempt 开发期断言，缺少上下文属于编码错误
   if (!state) throw new Error("缺少后台任务上下文");
   return state;
 }
