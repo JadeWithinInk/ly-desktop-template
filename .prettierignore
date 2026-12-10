@@ -1,0 +1,7 @@
+/dist/
+/output/
+/node_modules/
+/src-tauri/
+/pnpm-lock.yaml
+*.md
+/scripts/init-product.mjs

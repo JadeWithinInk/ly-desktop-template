@@ -23,13 +23,12 @@ fn main() {
     if let Ok(output) = Command::new("git")
         .args(["symbolic-ref", "-q", "HEAD"])
         .output()
+        && output.status.success()
     {
-        if output.status.success() {
-            println!(
-                "cargo:rerun-if-changed=../.git/{}",
-                String::from_utf8_lossy(&output.stdout).trim()
-            );
-        }
+        println!(
+            "cargo:rerun-if-changed=../.git/{}",
+            String::from_utf8_lossy(&output.stdout).trim()
+        );
     }
     tauri_build::build()
 }

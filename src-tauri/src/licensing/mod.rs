@@ -248,16 +248,15 @@ impl LicenseManager {
     }
 
     fn check_highwater(&self, state: &grantmint_offline::VerificationState) -> Result<(), String> {
-        if let Some(high) = self.anchor.accepted.as_ref() {
-            if state.license_id != high.license_id
+        if let Some(high) = self.anchor.accepted.as_ref()
+            && (state.license_id != high.license_id
                 || state.product_id != high.product_id
                 || state.device_key_hash != high.device_key_hash
                 || state.revision < high.revision
                 || state.binding_version != high.binding_version
-                || (state.revision == high.revision && state.serial != high.serial)
-            {
-                return Err("授权状态低于已接受版本，拒绝旧证书回滚".into());
-            }
+                || (state.revision == high.revision && state.serial != high.serial))
+        {
+            return Err("授权状态低于已接受版本，拒绝旧证书回滚".into());
         }
         Ok(())
     }

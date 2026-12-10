@@ -1,5 +1,12 @@
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -127,7 +134,9 @@ test("切换目标项目打开失败 → 当前项目与错误原因同时可见
   );
   await user.click(target.getByRole("button", { name: "切换" }));
   expect(await screen.findByText("项目目录不可用")).toBeVisible();
-  const active = within(screen.getByRole("main")).getByText("项目 A").closest("li")!;
+  const active = within(screen.getByRole("main"))
+    .getByText("项目 A")
+    .closest("li")!;
   expect(within(active).getByText("当前项目")).toBeVisible();
 });
 
@@ -175,7 +184,9 @@ test("保存示例备注 → 写入读取时所属的项目，切换后显示另
   const nav = within(screen.getByRole("navigation", { name: "应用导航" }));
   await user.click(nav.getByRole("link", { name: "项目" }));
   const target = within(
-    (await within(screen.getByRole("main")).findByText("项目 B")).closest("li")!,
+    (await within(screen.getByRole("main")).findByText("项目 B")).closest(
+      "li",
+    )!,
   );
   await user.click(target.getByRole("button", { name: "切换" }));
   await user.click(nav.getByRole("link", { name: "工作台" }));
@@ -189,7 +200,7 @@ test("后端通知当前项目变化 → 界面随之更新，且不被较早的
     { id: "a", name: "项目 A", description: "" },
     { id: "b", name: "项目 B", description: "" },
   ];
-  let finishRename = (_: unknown) => {};
+  let finishRename: (value: unknown) => void = () => {};
   backend({
     projects_list: () => ({ projects: records, activeId: "a", revision: 1 }),
     projects_rename: () => new Promise((resolve) => (finishRename = resolve)),
@@ -230,7 +241,8 @@ test("后端通知当前项目变化 → 界面随之更新，且不被较早的
 });
 
 test("再次检查更新失败 → 撤下旧版本安装入口，重试成功后显示新版本", async () => {
-  const check = vi.fn()
+  const check = vi
+    .fn()
     .mockResolvedValueOnce({ status: "available", version: "2.0.0" })
     .mockRejectedValueOnce(new Error("更新服务不可达"))
     .mockResolvedValueOnce({ status: "available", version: "2.1.0" });
@@ -255,16 +267,25 @@ test("收起侧栏后仍能导航，并切换应用主题", async () => {
   const user = userEvent.setup();
   const { container } = render(<App />);
   const nav = within(screen.getByRole("navigation", { name: "应用导航" }));
-  expect(nav.getByRole("link", { name: "项目" })).toHaveAttribute("aria-current", "page");
+  expect(nav.getByRole("link", { name: "项目" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   expect(nav.getByRole("combobox", { name: "当前项目" })).toBeVisible();
 
   await user.click(nav.getByRole("button", { name: "收起侧栏" }));
   expect(nav.queryByRole("combobox", { name: "当前项目" })).toBeNull();
   await user.click(nav.getByRole("link", { name: "设置" }));
-  expect(nav.getByRole("link", { name: "设置" })).toHaveAttribute("aria-current", "page");
+  expect(nav.getByRole("link", { name: "设置" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await user.click(screen.getByRole("button", { name: "浅色" }));
   expect(setTheme).toHaveBeenCalledWith({ theme: "light" });
-  expect(container.querySelector("[data-theme]")).toHaveAttribute("data-theme", "light");
+  expect(container.querySelector("[data-theme]")).toHaveAttribute(
+    "data-theme",
+    "light",
+  );
 
   await user.click(nav.getByRole("button", { name: "展开侧栏" }));
   expect(nav.getByRole("combobox", { name: "当前项目" })).toBeVisible();
@@ -322,7 +343,9 @@ test("模块设置恢复默认时说明原因，保存成功后提示消失，�
   window.history.replaceState(null, "", "#/settings");
   const user = userEvent.setup();
   render(<App />);
-  expect(await screen.findByText("设置文件无法读取，已恢复默认值。")).toBeVisible();
+  expect(
+    await screen.findByText("设置文件无法读取，已恢复默认值。"),
+  ).toBeVisible();
   expect(
     await screen.findByText("此模块的设置无法读取，已恢复默认值。"),
   ).toBeVisible();

@@ -33,10 +33,9 @@ fn prune(dir: &Path, today: NaiveDate, days: u16) -> std::io::Result<()> {
                 .to_str()
                 .and_then(archive_date)
                 .is_some_and(|d| d < earliest)
+            && let Err(e) = fs::remove_file(entry.path())
         {
-            if let Err(e) = fs::remove_file(entry.path()) {
-                eprintln!("归档清理失败：{e}");
-            }
+            eprintln!("归档清理失败：{e}");
         }
     }
     Ok(())
@@ -69,10 +68,9 @@ pub fn initialize(
             let today = Local::now().date_naive();
             if last_day.swap(today.num_days_from_ce(), Ordering::Relaxed)
                 != today.num_days_from_ce()
+                && let Err(e) = prune(&dir, today, days)
             {
-                if let Err(e) = prune(&dir, today, days) {
-                    eprintln!("日志清理失败：{e}");
-                }
+                eprintln!("日志清理失败：{e}");
             }
             writer.clone()
         });

@@ -18,7 +18,6 @@ import {
   type CommandResult,
   type CommandWith,
   type Projects,
-  type Settings,
   type Theme,
 } from "../desktop";
 
@@ -62,8 +61,10 @@ function useDesktopResource<K extends CommandWith<{ args: [] }>>(
     }
   }, [command, accept, clearOnError]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 挂载与命令变化时拉取最新数据；setState 在异步结果返回后才发生
     void refresh();
     return () => {
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 需要读取卸载时的最新序号，使在途请求作废
       sequence.current++;
     };
   }, [refresh]);
@@ -113,9 +114,7 @@ function useDesktopState() {
   const theme = settings.value?.theme ?? "system";
   async function setTheme(next: Theme) {
     settings.accept(
-      desktop
-        ? await call("set_theme", { theme: next })
-        : { theme: next },
+      desktop ? await call("set_theme", { theme: next }) : { theme: next },
     );
   }
   const refreshLicense = license.refresh;

@@ -47,7 +47,11 @@ function mask(text, rust) {
       }
       blank(i, k);
       i = k;
-    } else if (rust && /^b?r#*"/.test(text.slice(i, i + 40)) && !/\w/.test(text[i - 1] ?? "")) {
+    } else if (
+      rust &&
+      /^b?r#*"/.test(text.slice(i, i + 40)) &&
+      !/\w/.test(text[i - 1] ?? "")
+    ) {
       const open = /^b?r(#*)"/.exec(text.slice(i, i + 40));
       const close = '"' + open[1];
       const end = text.indexOf(close, i + open[0].length);
@@ -118,11 +122,18 @@ function rustCommands() {
     const code = mask(source, true);
     for (const macro of code.matchAll(/\bgenerate_handler\s*!\s*[[({]/g)) {
       const open = macro.index + macro[0].length - 1;
-      for (const path of split(code.slice(open + 1, closing(code, open, file)), ","))
+      for (const path of split(
+        code.slice(open + 1, closing(code, open, file)),
+        ",",
+      ))
         registered.add(path.split("::").pop().trim());
     }
     for (const attribute of code.matchAll(/#\s*\[\s*tauri\s*::\s*command\b/g)) {
-      const attributeEnd = closing(code, code.indexOf("[", attribute.index), file);
+      const attributeEnd = closing(
+        code,
+        code.indexOf("[", attribute.index),
+        file,
+      );
       const options = source.slice(attribute.index, attributeEnd);
       let at = attributeEnd + 1;
       for (;;) {
@@ -134,14 +145,22 @@ function rustCommands() {
         code.slice(at),
       );
       if (!fn)
-        throw new CheckError(`${shown(file)}：#[tauri::command] 后未找到函数定义`);
+        throw new CheckError(
+          `${shown(file)}：#[tauri::command] 后未找到函数定义`,
+        );
       const open = code.indexOf("(", at + fn[0].length);
       const snake = /rename_all\s*=\s*"snake_case"/.test(options);
       const args = [];
-      for (const param of split(code.slice(open + 1, closing(code, open, file)), ",")) {
+      for (const param of split(
+        code.slice(open + 1, closing(code, open, file)),
+        ",",
+      )) {
         const colon = param.search(/(?<!:):(?!:)/);
         if (colon < 0) continue;
-        const name = param.slice(0, colon).replace(/^mut\s+/, "").trim();
+        const name = param
+          .slice(0, colon)
+          .replace(/^mut\s+/, "")
+          .trim();
         const type = param
           .slice(colon + 1)
           .replace(/&|'\w+|\bmut\b/g, " ")
@@ -155,7 +174,9 @@ function rustCommands() {
     }
   }
   if (!registered.size)
-    throw new CheckError(`${shown(rustDir)}：未找到 generate_handler! 注册列表`);
+    throw new CheckError(
+      `${shown(rustDir)}：未找到 generate_handler! 注册列表`,
+    );
   return { registered, defined };
 }
 
@@ -163,7 +184,8 @@ function members(code) {
   const result = new Map();
   for (const member of split(code, ";,")) {
     const key = /^(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*\??\s*:/.exec(member);
-    if (!key) throw new CheckError(`${shown(tableFile)}：无法解析「${member}」`);
+    if (!key)
+      throw new CheckError(`${shown(tableFile)}：无法解析「${member}」`);
     result.set(key[1], member.slice(key[0].length).trim());
   }
   return result;
@@ -180,12 +202,20 @@ function inline(type, label) {
 function tableCommands() {
   const code = mask(readFileSync(tableFile, "utf8"), false);
   const head = /\bexport\s+type\s+Commands\s*=\s*\{/.exec(code);
-  if (!head) throw new CheckError(`${shown(tableFile)}：未找到 export type Commands`);
+  if (!head)
+    throw new CheckError(`${shown(tableFile)}：未找到 export type Commands`);
   const open = head.index + head[0].length - 1;
   const table = new Map();
-  for (const [name, entry] of members(code.slice(open + 1, closing(code, open, tableFile)))) {
+  for (const [name, entry] of members(
+    code.slice(open + 1, closing(code, open, tableFile)),
+  )) {
     const fields = inline(entry, name);
-    table.set(name, fields.has("args") ? [...inline(fields.get("args"), `${name} 的 args`).keys()] : []);
+    table.set(
+      name,
+      fields.has("args")
+        ? [...inline(fields.get("args"), `${name} 的 args`).keys()]
+        : [],
+    );
   }
   return table;
 }
@@ -193,12 +223,15 @@ function tableCommands() {
 function compare() {
   const { registered, defined } = rustCommands();
   const table = tableCommands();
-  const braces = (names) => (names.length ? `{ ${names.join(", ")} }` : "无参数");
+  const braces = (names) =>
+    names.length ? `{ ${names.join(", ")} }` : "无参数";
   const problems = [];
   for (const name of registered) {
     const found = defined.get(name) ?? [];
     if (!found.length)
-      problems.push(`${name}：已注册，但未找到 #[tauri::command] 定义（属性需写完整路径）`);
+      problems.push(
+        `${name}：已注册，但未找到 #[tauri::command] 定义（属性需写完整路径）`,
+      );
     else if (found.length > 1)
       problems.push(
         `${name}：存在多处同名命令定义（${found.map((d) => shown(d.file)).join("、")}）`,
@@ -207,7 +240,9 @@ function compare() {
       problems.push(
         `${name}：已在 generate_handler! 注册，命令表缺少条目（Rust 参数：${braces(found[0].args)}）`,
       );
-    else if ([...found[0].args].sort().join() !== [...table.get(name)].sort().join())
+    else if (
+      [...found[0].args].sort().join() !== [...table.get(name)].sort().join()
+    )
       problems.push(
         `${name}：参数不一致，Rust（${shown(found[0].file)}）为 ${braces(found[0].args)}，命令表为 ${braces(table.get(name))}`,
       );

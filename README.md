@@ -16,9 +16,13 @@ pnpm dev
 ## 验证与打包
 
 ```powershell
+pnpm lint
+pnpm format:check
 pnpm check:commands
 pnpm test
 pnpm build
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features custom-protocol -- -D warnings
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
 pnpm package
 ```

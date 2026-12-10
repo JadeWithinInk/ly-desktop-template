@@ -22,7 +22,11 @@ import { AboutPage } from "../pages/AboutPage";
 function Home() {
   const { projects, active } = useApp();
   if (desktop && !projects.value && !projects.error)
-    return <Text as="p" role="status">正在打开工作区…</Text>;
+    return (
+      <Text as="p" role="status">
+        正在打开工作区…
+      </Text>
+    );
   return (
     <Navigate
       replace
@@ -43,12 +47,18 @@ function Messages() {
         </Alert>
       )}
       {settings.error && pathname !== "/settings" && (
-        <Alert tone="warn" action={<ActionLink to="/settings">设置</ActionLink>}>
+        <Alert
+          tone="warn"
+          action={<ActionLink to="/settings">设置</ActionLink>}
+        >
           {settings.error}
         </Alert>
       )}
       {license.error && pathname !== "/license" && (
-        <Alert tone="warn" action={<ActionLink to="/license">查看授权</ActionLink>}>
+        <Alert
+          tone="warn"
+          action={<ActionLink to="/license">查看授权</ActionLink>}
+        >
           无法读取授权状态：{license.error}
         </Alert>
       )}
@@ -56,7 +66,10 @@ function Messages() {
         state !== "valid" &&
         state !== "unconfigured" &&
         pathname !== "/license" && (
-          <Alert tone="warn" action={<ActionLink to="/license">查看授权</ActionLink>}>
+          <Alert
+            tone="warn"
+            action={<ActionLink to="/license">查看授权</ActionLink>}
+          >
             {license.value?.message}
           </Alert>
         )}

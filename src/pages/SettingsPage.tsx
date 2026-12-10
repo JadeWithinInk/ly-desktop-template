@@ -67,14 +67,19 @@ export function SettingsPage() {
             options={themeOptions}
             disabled={savingTheme}
             onValueChange={(value) => {
-              const option = themeOptions.find((option) => option.value === value);
+              const option = themeOptions.find(
+                (option) => option.value === value,
+              );
               if (option) void choose(option.value);
             }}
           />
           {settings.value?.problem && (
             <Alert tone="warn">{settings.value.problem}</Alert>
           )}
-          <Failure text={themeError || settings.error} retry={settings.refresh} />
+          <Failure
+            text={themeError || settings.error}
+            retry={settings.refresh}
+          />
         </Stack>
       </Card>
       <McpSettings />
@@ -140,7 +145,12 @@ function McpSettings() {
         </StatusBadge>
       }
     >
-      <Stack className="compact" direction="column" align="stretch" wrap={false}>
+      <Stack
+        className="compact"
+        direction="column"
+        align="stretch"
+        wrap={false}
+      >
         <Checkbox
           label="启用本机服务"
           checked={enabled}
@@ -185,7 +195,6 @@ function McpSettings() {
   );
 }
 
-
 function ExampleModuleSettings() {
   const [saved, setSaved] = useState<ModuleSettings<ExampleSettings> | null>(
     null,
@@ -218,9 +227,7 @@ function ExampleModuleSettings() {
     setSaving(true);
     setError("");
     try {
-      accept(
-        await saveModuleSettings("example", { ...saved.value, pageSize }),
-      );
+      accept(await saveModuleSettings("example", { ...saved.value, pageSize }));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -229,7 +236,12 @@ function ExampleModuleSettings() {
   }
   return (
     <Card title="示例模块" description="业务模块在应用设置中保存自己的选项。">
-      <Stack className="compact" direction="column" align="stretch" wrap={false}>
+      <Stack
+        className="compact"
+        direction="column"
+        align="stretch"
+        wrap={false}
+      >
         <NumberField
           label="每页条数"
           min={10}

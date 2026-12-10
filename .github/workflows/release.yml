@@ -43,11 +43,14 @@ jobs:
           node scripts/release.mjs preflight --tag $env:RELEASE_TAG
       - run: npm install --global pnpm@12.21.0
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
       - run: pnpm check:commands
       - run: pnpm test
       - run: pnpm build
       - run: rustup show active-toolchain
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features custom-protocol -- -D warnings
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - name: 导入 Authenticode 证书
         id: authenticode

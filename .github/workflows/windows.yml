@@ -15,6 +15,8 @@ jobs:
           node-version-file: .node-version
       - run: npm install --global pnpm@12.21.0
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
       - run: pnpm check:commands
       - run: pnpm test
       - run: pnpm build
@@ -27,6 +29,7 @@ jobs:
             src-tauri/target
           key: windows-msvc-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock') }}
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features custom-protocol -- -D warnings
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - run: cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - run: pnpm exec tauri bundle --debug --bundles nsis

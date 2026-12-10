@@ -8,6 +8,7 @@ type Resolved = {
   };
 };
 // 接口把映射结果固化为具体成员，泛型封装（如 changeProjects）才能按约束解析参数。
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- 不能改为类型别名，见上一行说明
 interface Signatures extends Resolved {}
 export type Command = keyof Commands;
 export type CommandArgs<K extends Command> = Signatures[K]["args"];
