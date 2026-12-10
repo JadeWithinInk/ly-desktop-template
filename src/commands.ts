@@ -1,0 +1,56 @@
+import type {
+  AppInfo,
+  License,
+  ExampleNote,
+  Mcp,
+  ModuleName,
+  ModuleSettings,
+  Projects,
+  Settings,
+  Theme,
+  Update,
+} from "./desktop";
+
+export type Commands = {
+  app_info: { result: AppInfo };
+  get_settings: { result: Settings };
+  set_theme: { args: { theme: Theme }; result: Settings };
+  module_settings_get: {
+    args: { module: ModuleName };
+    result: ModuleSettings<unknown>;
+  };
+  module_settings_set: {
+    args: { module: ModuleName; value: unknown };
+    result: ModuleSettings<unknown>;
+  };
+  open_current_log: { result: null };
+  mcp_status: { result: Mcp };
+  mcp_configure: { args: { enabled: boolean; port: number }; result: Mcp };
+  update_check: { result: Update };
+  update_install: { args: { expectedVersion: string }; result: null };
+  license_status: { result: License };
+  license_activate: {
+    args: { licenseId: string; activationSecret: string };
+    result: License;
+  };
+  license_sync: { result: License };
+  example_note_read: { result: ExampleNote | null };
+  example_note_write: {
+    args: { projectId: string; text: string };
+    result: ExampleNote;
+  };
+  projects_list: { result: Projects };
+  projects_create: {
+    args: { name: string; description: string };
+    result: Projects;
+  };
+  projects_rename: {
+    args: { id: string; name: string; description: string };
+    result: Projects;
+  };
+  projects_switch: { args: { id: string }; result: Projects };
+  projects_delete: { args: { id: string }; result: Projects };
+  projects_copy: { args: { id: string; name: string }; result: Projects };
+  projects_import: { result: Projects };
+  projects_export: { args: { id: string }; result: string | null };
+};

@@ -16,11 +16,11 @@ export function AboutPage() {
     await update.refresh();
     setChecking(false);
   };
-  const install = async () => {
+  const install = async (expectedVersion: string) => {
     setInstalling(true);
     setError("");
     try {
-      await call("update_install", { expectedVersion: confirmVersion });
+      await call("update_install", { expectedVersion });
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -57,7 +57,7 @@ export function AboutPage() {
           disabled={!desktop}
           onClick={() => {
             setError("");
-            void call<void>("open_current_log").catch((e) =>
+            void call("open_current_log").catch((e) =>
               setError(errorText(e)),
             );
           }}
@@ -116,7 +116,7 @@ export function AboutPage() {
               <Button
                 variant="filled"
                 disabled={installing}
-                onClick={() => void install()}
+                onClick={() => void install(confirmVersion)}
               >
                 {installing ? "安装中…" : "下载、安装并重启"}
               </Button>

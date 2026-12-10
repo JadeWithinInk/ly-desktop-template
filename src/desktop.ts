@@ -1,8 +1,24 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import type { Commands } from "./commands";
+
+type Resolved = {
+  [K in keyof Commands]: {
+    args: Commands[K] extends { args: infer A } ? [args: A] : [];
+    result: Commands[K]["result"];
+  };
+};
+// 接口把映射结果固化为具体成员，泛型封装（如 changeProjects）才能按约束解析参数。
+interface Signatures extends Resolved {}
+export type Command = keyof Commands;
+export type CommandArgs<K extends Command> = Signatures[K]["args"];
+export type CommandResult<K extends Command> = Signatures[K]["result"];
+export type CommandWith<Shape> = {
+  [K in Command]: Signatures[K] extends Shape ? K : never;
+}[Command];
 
 export const desktop = isTauri();
-export const call = <T>(command: string, args?: Record<string, unknown>) =>
-  invoke<T>(command, args);
+export const call = <K extends Command>(command: K, ...args: CommandArgs<K>) =>
+  invoke<CommandResult<K>>(command, ...args);
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
@@ -45,3 +61,22 @@ export type License = {
 };
 export type Settings = { theme: Theme; problem?: string | null };
 export type ModuleSettings<T> = { value: T; problem: string | null };
+export type ExampleSettings = { pageSize: number };
+export type ModuleSettingsTable = { example: ExampleSettings };
+export type ModuleName = keyof ModuleSettingsTable;
+export const moduleSettings = <M extends ModuleName>(module: M) =>
+  call("module_settings_get", { module }) as Promise<
+    ModuleSettings<ModuleSettingsTable[M]>
+  >;
+export const saveModuleSettings = <M extends ModuleName>(
+  module: M,
+  value: ModuleSettingsTable[M],
+) =>
+  call("module_settings_set", { module, value }) as Promise<
+    ModuleSettings<ModuleSettingsTable[M]>
+  >;
+export type ExampleNote = {
+  projectId: string;
+  text: string;
+  savedHereAt: string | null;
+};

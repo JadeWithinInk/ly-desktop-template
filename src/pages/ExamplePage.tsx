@@ -3,12 +3,10 @@ import { FolderOpen } from "lucide-react";
 import { Button, Card, EmptyState, Stack, Text, TextArea } from "qing-steel";
 import { useApp } from "../app/state";
 import { Failure, PageHeading, ProjectLink } from "../app/common";
-import { call, desktop, errorText } from "../desktop";
-
-type Note = { projectId: string; text: string; savedHereAt: string | null };
+import { call, desktop, errorText, type ExampleNote } from "../desktop";
 
 function ProjectNote({ projectId }: { projectId: string }) {
-  const [note, setNote] = useState<Note | null>(null);
+  const [note, setNote] = useState<ExampleNote | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -16,7 +14,7 @@ function ProjectNote({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (!desktop) return;
     let active = true;
-    call<Note | null>("example_note_read")
+    call("example_note_read")
       .then((loaded) => {
         if (active && loaded?.projectId === projectId) {
           setNote(loaded);
@@ -37,7 +35,7 @@ function ProjectNote({ projectId }: { projectId: string }) {
     setError("");
     try {
       setNote(
-        await call<Note>("example_note_write", {
+        await call("example_note_write", {
           projectId: note.projectId,
           text: draft,
         }),

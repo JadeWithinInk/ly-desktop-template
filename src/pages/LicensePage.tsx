@@ -34,11 +34,11 @@ export function LicensePage() {
     setBusy(true);
     try {
       const next = activate
-        ? await call<License>("license_activate", {
+        ? await call("license_activate", {
             licenseId: id.trim(),
             activationSecret: secret.trim(),
           })
-        : await call<License>("license_sync");
+        : await call("license_sync");
       license.accept(next);
       if (activate) setSecret("");
     } catch (e) {

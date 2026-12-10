@@ -55,16 +55,11 @@
        .open(&root)?;
    ```
 
-3. 前端按模块名读写，写法见 [SettingsPage.tsx](../src/pages/SettingsPage.tsx)。两个命令都返回 `{ value, problem }`：`value` 是补齐默认值后的完整设置，`problem` 在设置被恢复为默认值时说明原因。写入的内容先经过模块类型和 `validate` 检查，未通过时返回错误，已保存的设置保持原状。
+3. 前端在 [desktop.ts](../src/desktop.ts) 的 `ModuleSettingsTable` 登记模块名与设置类型，再按模块名读写，写法见 [SettingsPage.tsx](../src/pages/SettingsPage.tsx)。两个命令都返回 `{ value, problem }`：`value` 是补齐默认值后的完整设置，`problem` 在设置被恢复为默认值时说明原因。写入的内容先经过模块类型和 `validate` 检查，未通过时返回错误，已保存的设置保持原状。
 
    ```ts
-   const saved = await call<ModuleSettings<ExampleSettings>>("module_settings_get", {
-     module: "example",
-   });
-   await call<ModuleSettings<ExampleSettings>>("module_settings_set", {
-     module: "example",
-     value: { ...saved.value, pageSize: 80 },
-   });
+   const saved = await moduleSettings("example");
+   await saveModuleSettings("example", { ...saved.value, pageSize: 80 });
    ```
 
 4. Rust 业务代码通过 `Preferences` 直接使用类型：

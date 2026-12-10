@@ -12,6 +12,7 @@
     "dev:web": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "check:commands": "node scripts/check-commands.mjs",
     "test": "vitest run",
     "package": "tauri build",
     "tauri": "tauri"

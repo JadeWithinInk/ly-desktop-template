@@ -17,6 +17,9 @@ import {
   call,
   desktop,
   errorText,
+  moduleSettings,
+  saveModuleSettings,
+  type ExampleSettings,
   type Mcp,
   type ModuleSettings,
   type Theme,
@@ -90,7 +93,7 @@ function McpSettings() {
   useEffect(() => {
     if (!desktop) return;
     let active = true;
-    call<Mcp>("mcp_status")
+    call("mcp_status")
       .then((s) => {
         if (active) {
           setStatus(s);
@@ -107,10 +110,11 @@ function McpSettings() {
     };
   }, [retry]);
   async function save() {
+    if (port === "") return;
     setSaving(true);
     setError("");
     try {
-      const next = await call<Mcp>("mcp_configure", { enabled, port });
+      const next = await call("mcp_configure", { enabled, port });
       setStatus(next);
       setEnabled(next.enabled);
       setPort(next.port);
@@ -181,7 +185,6 @@ function McpSettings() {
   );
 }
 
-type ExampleSettings = { pageSize: number };
 
 function ExampleModuleSettings() {
   const [saved, setSaved] = useState<ModuleSettings<ExampleSettings> | null>(
@@ -199,9 +202,7 @@ function ExampleModuleSettings() {
   useEffect(() => {
     if (!desktop) return;
     let active = true;
-    call<ModuleSettings<ExampleSettings>>("module_settings_get", {
-      module: "example",
-    })
+    moduleSettings("example")
       .then((next) => {
         if (active) accept(next);
       })
@@ -213,15 +214,12 @@ function ExampleModuleSettings() {
     };
   }, [retry]);
   async function save() {
-    if (!saved) return;
+    if (!saved || pageSize === "") return;
     setSaving(true);
     setError("");
     try {
       accept(
-        await call<ModuleSettings<ExampleSettings>>("module_settings_set", {
-          module: "example",
-          value: { ...saved.value, pageSize },
-        }),
+        await saveModuleSettings("example", { ...saved.value, pageSize }),
       );
     } catch (e) {
       setError(errorText(e));

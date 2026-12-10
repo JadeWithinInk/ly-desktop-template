@@ -155,7 +155,7 @@ export function ProjectsPage() {
   const exportProject = async (id: string) => {
     setExporting(true);
     try {
-      const path = await call<string | null>("projects_export", { id });
+      const path = await call("projects_export", { id });
       if (path) show({ tone: "ok", text: "已导出至 " + path });
     } finally {
       setExporting(false);
