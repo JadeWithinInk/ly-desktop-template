@@ -9,6 +9,7 @@ import type {
   Settings,
   Theme,
   Update,
+  UpdateProgress,
 } from "./desktop";
 
 export type Commands = {
@@ -28,6 +29,7 @@ export type Commands = {
   mcp_configure: { args: { enabled: boolean; port: number }; result: Mcp };
   update_check: { result: Update };
   update_install: { args: { expectedVersion: string }; result: null };
+  update_progress: { result: UpdateProgress };
   license_status: { result: License };
   license_activate: {
     args: { licenseId: string; activationSecret: string };

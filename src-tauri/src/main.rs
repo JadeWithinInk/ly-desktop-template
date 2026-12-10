@@ -113,6 +113,7 @@ fn run() -> tauri::Result<()> {
             mcp::mcp_configure,
             updates::update_check,
             updates::update_install,
+            updates::update_progress,
             licensing::license_status,
             licensing::license_activate,
             licensing::license_sync,
