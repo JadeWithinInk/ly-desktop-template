@@ -1,3 +1,4 @@
+use crate::projects::{ProjectIdentity, Projects};
 use crate::settings::Preferences;
 use axum::Router;
 use rmcp::{
@@ -16,6 +17,14 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone)]
 pub(crate) struct AppTools {
     router: ToolRouter<Self>,
+    projects: Projects,
+}
+
+impl AppTools {
+    #[allow(dead_code)]
+    fn current_project(&self) -> Option<ProjectIdentity> {
+        self.projects.current()
+    }
 }
 
 #[rmcp::tool_handler(router = self.router)]
@@ -36,7 +45,12 @@ struct Running {
 }
 
 impl Running {
-    fn serve(listener: TcpListener, port: u16, router: ToolRouter<AppTools>) -> Self {
+    fn serve(
+        listener: TcpListener,
+        port: u16,
+        router: ToolRouter<AppTools>,
+        projects: Projects,
+    ) -> Self {
         let cancel = CancellationToken::new();
         let config = StreamableHttpServerConfig::default()
             .with_allowed_hosts([format!("127.0.0.1:{port}"), format!("localhost:{port}")])
@@ -51,6 +65,7 @@ impl Running {
             move || {
                 Ok(AppTools {
                     router: router.clone(),
+                    projects: projects.clone(),
                 })
             },
             Default::default(),
@@ -92,9 +107,9 @@ impl Drop for Running {
     }
 }
 
-#[derive(Default)]
 pub struct Mcp {
     server: Mutex<Option<Running>>,
+    projects: Projects,
 }
 
 #[derive(Serialize)]
@@ -105,6 +120,13 @@ pub struct Status {
 }
 
 impl Mcp {
+    pub fn new(projects: Projects) -> Self {
+        Self {
+            server: Mutex::default(),
+            projects,
+        }
+    }
+
     pub async fn restore(&self, prefs: &Preferences) -> Result<(), String> {
         let saved = prefs.get();
         if saved.mcp_enabled {
@@ -143,7 +165,8 @@ impl Mcp {
         }
         if live_port != requested || !enabled {
             let old = server.take();
-            *server = listener.map(|socket| Running::serve(socket, port, product_tools()));
+            *server = listener
+                .map(|socket| Running::serve(socket, port, product_tools(), self.projects.clone()));
             if let Some(old) = old {
                 old.stop().await;
             }
@@ -197,6 +220,21 @@ mod tests {
         }
     }
 
+    #[rmcp::tool_router(router = project_tools)]
+    impl AppTools {
+        #[rmcp::tool(description = "Current project")]
+        fn current_project_name(&self) -> String {
+            self.current_project()
+                .map_or("no-project".into(), |project| project.name)
+        }
+    }
+
+    fn workspace() -> (tempfile::TempDir, Projects) {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = Projects::open(dir.path()).unwrap();
+        (dir, projects)
+    }
+
     async fn request(url: &str, method: &str, params: Value) -> Value {
         let _ = rustls::crypto::ring::default_provider().install_default();
         reqwest::Client::builder()
@@ -219,10 +257,11 @@ mod tests {
 
     #[tokio::test]
     async fn empty_template_and_registered_tool_have_distinct_discovery_and_call_results() {
+        let (_dir, projects) = workspace();
         for (router, registered) in [(product_tools(), false), (AppTools::sample_tools(), true)] {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
             let port = listener.local_addr().unwrap().port();
-            let running = Running::serve(listener, port, router);
+            let running = Running::serve(listener, port, router, projects.clone());
             let url = format!("http://127.0.0.1:{port}/mcp");
             let list = request(&url, "tools/list", json!({})).await;
             let tools = list["result"]["tools"]
@@ -242,10 +281,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn registered_tool_reads_current_project_as_it_changes() {
+        let (_dir, projects) = workspace();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let running = Running::serve(listener, port, AppTools::project_tools(), projects.clone());
+        let url = format!("http://127.0.0.1:{port}/mcp");
+        let current = async || {
+            let params = json!({"name":"current_project_name","arguments":{}});
+            let call = request(&url, "tools/call", params).await;
+            call["result"]["content"][0]["text"].clone()
+        };
+        assert_eq!(current().await, "no-project");
+        projects.create("A".into(), "".into()).unwrap();
+        assert_eq!(current().await, "A");
+        let listed = serde_json::to_value(projects.create("B".into(), "".into()).unwrap()).unwrap();
+        assert_eq!(current().await, "A");
+        let second = listed["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|project| project["name"] == "B")
+            .unwrap();
+        projects.switch(second["id"].as_str().unwrap()).unwrap();
+        assert_eq!(current().await, "B");
+        running.stop().await;
+    }
+
+    #[tokio::test]
     async fn port_conflict_preserves_previous_endpoint_and_restart_preference() {
         let dir = tempfile::tempdir().unwrap();
         let prefs = Preferences::open(dir.path()).unwrap();
-        let state = Mcp::default();
+        let state = Mcp::new(Projects::open(dir.path()).unwrap());
         let reserved = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let port = reserved.local_addr().unwrap().port();
         drop(reserved);

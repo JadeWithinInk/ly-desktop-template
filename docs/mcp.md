@@ -20,4 +20,16 @@ fn product_tools() -> ToolRouter<AppTools> {
 }
 ```
 
+工具通过 `self.current_project()` 读取当前项目的编号和名称，未选择项目时为空：
+
+```rust
+#[rmcp::tool(description = "读取当前项目名称")]
+fn current_project_name(&self) -> String {
+    self.current_project()
+        .map_or("尚未打开项目".into(), |project| project.name)
+}
+```
+
+每次调用得到的是调用时刻的当前项目。耗时的工具应在开始时取得项目编号并在后续读写中沿用，用户中途切换项目不改变该次操作的数据归属。变化通知的订阅方式见[项目文件与迁移](projects.md)。
+
 业务模块决定工具的参数、操作权限与副作用。显式注册的工具可被同一台设备上的本地客户端发现和调用，应用应在公开写操作前自行核对权限。桌面服务只接受对应本机地址的 Host；原生客户端可省略 Origin，携带 Origin 的浏览器请求须来自该 MCP 服务自己的本机来源。

@@ -67,13 +67,15 @@ fn run() -> tauri::Result<()> {
             )?);
             tracing::info!("应用启动");
             let preferences = settings::Preferences::open(&root)?;
-            let server = mcp::Mcp::default();
+            let projects = projects::Projects::open(&root)?;
+            projects::forward_changes(app.handle(), &projects);
+            let server = mcp::Mcp::new(projects.clone());
             if let Err(e) = tauri::async_runtime::block_on(server.restore(&preferences)) {
                 tracing::warn!(reason=%e,"无法恢复 MCP 监听");
             }
             app.manage(server);
             app.manage(preferences);
-            app.manage(projects::Projects::open(&root)?);
+            app.manage(projects);
             app.manage(updates::Updates::default());
             licensing::initialize(root.clone());
             let built_at = env!("APP_BUILD_SECONDS")

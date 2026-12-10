@@ -8,8 +8,10 @@ import {
   type ReactNode,
 } from "react";
 import { SnackbarProvider, ThemeProvider } from "qing-steel";
+import { listen } from "@tauri-apps/api/event";
 import {
   call,
+  currentProjectChanged,
   desktop,
   errorText,
   type AppInfo,
@@ -19,15 +21,28 @@ import {
   type Update,
 } from "../desktop";
 
-function useDesktopResource<T>(command: string, clearOnError = false) {
+const olderProjects = (next: Projects, current: Projects) =>
+  next.revision < current.revision;
+
+function useDesktopResource<T>(
+  command: string,
+  clearOnError = false,
+  outdated?: (next: T, current: T) => boolean,
+) {
   const [value, setValue] = useState<T | null>(null);
   const [error, setError] = useState("");
   const sequence = useRef(0);
-  const accept = useCallback((next: T) => {
-    sequence.current++;
-    setValue(next);
-    setError("");
-  }, []);
+  const latest = useRef<T | null>(null);
+  const accept = useCallback(
+    (next: T) => {
+      if (latest.current !== null && outdated?.(next, latest.current)) return;
+      latest.current = next;
+      sequence.current++;
+      setValue(next);
+      setError("");
+    },
+    [outdated],
+  );
   const refresh = useCallback(async () => {
     if (!desktop) return;
     const current = ++sequence.current;
@@ -36,7 +51,10 @@ function useDesktopResource<T>(command: string, clearOnError = false) {
       if (sequence.current === current) accept(result);
     } catch (cause) {
       if (sequence.current === current) {
-        if (clearOnError) setValue(null);
+        if (clearOnError) {
+          latest.current = null;
+          setValue(null);
+        }
         setError(errorText(cause));
       }
     }
@@ -51,7 +69,11 @@ function useDesktopResource<T>(command: string, clearOnError = false) {
 }
 
 function useDesktopState() {
-  const projects = useDesktopResource<Projects>("projects_list");
+  const projects = useDesktopResource<Projects>(
+    "projects_list",
+    false,
+    olderProjects,
+  );
   const settings = useDesktopResource<{ theme: Theme }>("get_settings");
   const license = useDesktopResource<License>("license_status");
   const update = useDesktopResource<Update>("update_check", true);
@@ -72,6 +94,24 @@ function useDesktopState() {
       setProjectBusy(false);
     }
   }
+  const acceptProjects = projects.accept;
+  useEffect(() => {
+    if (!desktop) return;
+    let live = true;
+    let stop: (() => void) | undefined;
+    void listen<Projects>(currentProjectChanged, (event) =>
+      acceptProjects(event.payload),
+    )
+      .then((unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      })
+      .catch((e) => console.error(e));
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [acceptProjects]);
   const theme = settings.value?.theme ?? "system";
   async function setTheme(next: Theme) {
     settings.accept(

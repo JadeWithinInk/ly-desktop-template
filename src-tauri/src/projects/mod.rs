@@ -1,13 +1,16 @@
 mod commands;
+mod events;
 mod package;
 
 pub use commands::*;
+pub use events::*;
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -22,6 +25,7 @@ pub struct Project {
 pub struct Snapshot {
     projects: Vec<Project>,
     active_id: Option<String>,
+    revision: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -37,6 +41,8 @@ pub struct Projects(Arc<Inner>);
 struct Inner {
     root: PathBuf,
     state: Mutex<Snapshot>,
+    current: Mutex<Option<ProjectIdentity>>,
+    changes: broadcast::Sender<CurrentProjectChange>,
 }
 
 fn error(message: impl Into<String>) -> io::Error {
@@ -180,12 +186,16 @@ impl Projects {
             Err(err) => return Err(err),
         };
         let active_id = saved.filter(|id| projects.iter().any(|p| p.id == *id));
+        let state = Snapshot {
+            projects,
+            active_id,
+            revision: 0,
+        };
         Ok(Self(Arc::new(Inner {
             root,
-            state: Mutex::new(Snapshot {
-                projects,
-                active_id,
-            }),
+            current: Mutex::new(state.current()),
+            changes: broadcast::channel(events::BACKLOG).0,
+            state: Mutex::new(state),
         })))
     }
 
@@ -231,10 +241,10 @@ impl Projects {
         state
             .projects
             .sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
-        Ok(state.clone())
+        Ok(self.commit(&mut state))
     }
 
-    fn create(&self, name: String, description: String) -> io::Result<Snapshot> {
+    pub(crate) fn create(&self, name: String, description: String) -> io::Result<Snapshot> {
         let project = new_project(name, description)?;
         let staged = Staging::create(&self.0.root)?;
         fs::create_dir(staged.path.join("portable"))?;
@@ -249,7 +259,7 @@ impl Projects {
         Ok((metadata(&dir)?, dir))
     }
 
-    fn switch(&self, id: &str) -> io::Result<Snapshot> {
+    pub(crate) fn switch(&self, id: &str) -> io::Result<Snapshot> {
         let mut state = self.state()?;
         if !state.projects.iter().any(|p| p.id == id) {
             return Err(error("找不到项目"));
@@ -257,7 +267,7 @@ impl Projects {
         metadata(&self.dir(id)?)?;
         self.save_current(Some(id))?;
         state.active_id = Some(id.to_owned());
-        Ok(state.clone())
+        Ok(self.commit(&mut state))
     }
 
     fn rename(&self, id: &str, name: String, description: String) -> io::Result<Snapshot> {
@@ -276,7 +286,7 @@ impl Projects {
         state
             .projects
             .sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
-        Ok(state.clone())
+        Ok(self.commit(&mut state))
     }
 
     fn delete(&self, id: &str) -> io::Result<Snapshot> {
@@ -298,7 +308,7 @@ impl Projects {
             state.active_id = None;
         }
         state.projects.remove(idx);
-        let snapshot = state.clone();
+        let snapshot = self.commit(&mut state);
         drop(state);
         if let Err(err) = fs::remove_dir_all(&trash) {
             tracing::warn!(path=?trash,%err,"项目已从列表移除，资料目录仍待清理");
