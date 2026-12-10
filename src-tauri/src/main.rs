@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod example_settings;
 mod licensing;
 mod logging;
 mod mcp;
@@ -66,7 +67,9 @@ fn run() -> tauri::Result<()> {
                 config.log_retention_days,
             )?);
             tracing::info!("应用启动");
-            let preferences = settings::Preferences::open(&root)?;
+            let preferences = settings::Registry::default()
+                .module::<example_settings::ExampleSettings>()
+                .open(&root)?;
             let server = mcp::Mcp::default();
             if let Err(e) = tauri::async_runtime::block_on(server.restore(&preferences)) {
                 tracing::warn!(reason=%e,"无法恢复 MCP 监听");
@@ -100,6 +103,8 @@ fn run() -> tauri::Result<()> {
             app_info,
             settings::get_settings,
             settings::set_theme,
+            settings::module_settings_get,
+            settings::module_settings_set,
             logging::open_current_log,
             mcp::mcp_status,
             mcp::mcp_configure,

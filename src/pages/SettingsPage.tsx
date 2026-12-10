@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  Alert,
   Button,
   Card,
   Checkbox,
@@ -12,7 +13,14 @@ import {
 import { Monitor, Moon, Sun } from "lucide-react";
 import { Failure, PageHeading } from "../app/common";
 import { useApp } from "../app/state";
-import { call, desktop, errorText, type Mcp, type Theme } from "../desktop";
+import {
+  call,
+  desktop,
+  errorText,
+  type Mcp,
+  type ModuleSettings,
+  type Theme,
+} from "../desktop";
 
 const themeOptions = (
   [
@@ -60,10 +68,14 @@ export function SettingsPage() {
               if (option) void choose(option.value);
             }}
           />
+          {settings.value?.problem && (
+            <Alert tone="warn">{settings.value.problem}</Alert>
+          )}
           <Failure text={themeError || settings.error} retry={settings.refresh} />
         </Stack>
       </Card>
       <McpSettings />
+      <ExampleModuleSettings />
     </>
   );
 }
@@ -162,6 +174,89 @@ function McpSettings() {
             }
           >
             应用设置
+          </Button>
+        </div>
+      </Stack>
+    </Card>
+  );
+}
+
+type ExampleSettings = { pageSize: number };
+
+function ExampleModuleSettings() {
+  const [saved, setSaved] = useState<ModuleSettings<ExampleSettings> | null>(
+    null,
+  );
+  const [pageSize, setPageSize] = useState<number | "">("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [retry, setRetry] = useState(0);
+  function accept(next: ModuleSettings<ExampleSettings>) {
+    setSaved(next);
+    setPageSize(next.value.pageSize);
+    setError("");
+  }
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    call<ModuleSettings<ExampleSettings>>("module_settings_get", {
+      module: "example",
+    })
+      .then((next) => {
+        if (active) accept(next);
+      })
+      .catch((e) => {
+        if (active) setError(errorText(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [retry]);
+  async function save() {
+    if (!saved) return;
+    setSaving(true);
+    setError("");
+    try {
+      accept(
+        await call<ModuleSettings<ExampleSettings>>("module_settings_set", {
+          module: "example",
+          value: { ...saved.value, pageSize },
+        }),
+      );
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Card title="示例模块" description="业务模块在应用设置中保存自己的选项。">
+      <Stack className="compact" direction="column" align="stretch" wrap={false}>
+        <NumberField
+          label="每页条数"
+          min={10}
+          max={200}
+          value={pageSize}
+          onValueChange={setPageSize}
+          disabled={!saved || saving}
+        />
+        {saved?.problem && <Alert tone="warn">{saved.problem}</Alert>}
+        <Failure
+          text={error}
+          retry={!saved ? () => setRetry((n) => n + 1) : undefined}
+        />
+        <div>
+          <Button
+            variant="tonal"
+            onClick={() => void save()}
+            disabled={
+              !saved ||
+              saving ||
+              !Number.isInteger(pageSize) ||
+              pageSize === saved.value.pageSize
+            }
+          >
+            保存
           </Button>
         </div>
       </Stack>

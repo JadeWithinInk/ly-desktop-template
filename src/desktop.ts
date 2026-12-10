@@ -38,3 +38,5 @@ export type License = {
   warningAt: string | null;
   licenseId: string | null;
 };
+export type Settings = { theme: Theme; problem?: string | null };
+export type ModuleSettings<T> = { value: T; problem: string | null };

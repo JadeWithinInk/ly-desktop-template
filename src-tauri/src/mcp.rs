@@ -187,6 +187,7 @@ pub async fn mcp_configure(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Registry;
     use serde_json::{Value, json};
 
     #[rmcp::tool_router(router = sample_tools)]
@@ -244,7 +245,7 @@ mod tests {
     #[tokio::test]
     async fn port_conflict_preserves_previous_endpoint_and_restart_preference() {
         let dir = tempfile::tempdir().unwrap();
-        let prefs = Preferences::open(dir.path()).unwrap();
+        let prefs = Registry::default().open(dir.path()).unwrap();
         let state = Mcp::default();
         let reserved = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let port = reserved.local_addr().unwrap().port();
@@ -262,7 +263,13 @@ mod tests {
         let listed = request(status.url.as_ref().unwrap(), "tools/list", json!({})).await;
         assert_eq!(listed["result"]["tools"], json!([]));
         state.configure(&prefs, false, port, true).await.unwrap();
-        assert!(!Preferences::open(dir.path()).unwrap().get().mcp_enabled);
+        assert!(
+            !Registry::default()
+                .open(dir.path())
+                .unwrap()
+                .get()
+                .mcp_enabled
+        );
         assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.is_ok());
     }
 }
