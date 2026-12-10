@@ -1,0 +1,132 @@
+name: Release
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要发布的已有 tag，例如 v1.2.0
+        required: true
+        type: string
+      notes:
+        description: 发布说明，留空时使用附注 tag 的说明
+        required: false
+        type: string
+permissions: {}
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+      - name: 获取 tag 说明
+        run: git fetch --no-tags --force --depth=1 origin "+refs/tags/$($env:RELEASE_TAG):refs/tags/$($env:RELEASE_TAG)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: 校验版本号与更新配置
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          node scripts/set-version.mjs --check $env:RELEASE_TAG
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/release.mjs preflight --tag $env:RELEASE_TAG
+      - run: npm install --global pnpm@12.21.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:commands
+      - run: pnpm test
+      - run: pnpm build
+      - run: rustup show active-toolchain
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - name: 导入 Authenticode 证书
+        id: authenticode
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERTIFICATE) {
+            Write-Output "::warning title=未签名::未配置 WINDOWS_CERTIFICATE，本次安装包与可执行文件未做 Authenticode 代码签名。"
+            "> 本次安装包与可执行文件**未做 Authenticode 代码签名**。" >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "authenticode.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $import = @{ FilePath = $pfx; CertStoreLocation = "Cert:\CurrentUser\My" }
+            if ($env:WINDOWS_CERTIFICATE_PASSWORD) {
+              $import.Password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+            }
+            $cert = Import-PfxCertificate @import | Where-Object HasPrivateKey | Select-Object -First 1
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
+          if (-not $cert) { throw "WINDOWS_CERTIFICATE 中没有带私钥的代码签名证书。" }
+          Write-Output "Authenticode 证书：$($cert.Subject)，有效期至 $($cert.NotAfter)"
+          "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
+      - name: 生成发版构建配置
+        env:
+          WINDOWS_CERTIFICATE_THUMBPRINT: ${{ steps.authenticode.outputs.thumbprint }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: node scripts/release.mjs config --output "$env:RUNNER_TEMP/release.conf.json"
+      - name: 构建签名安装包
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm exec tauri build --ci --bundles nsis --config "$env:RUNNER_TEMP/release.conf.json" '--' --locked
+      - name: 校验 Authenticode 签名
+        if: steps.authenticode.outputs.thumbprint != ''
+        env:
+          WINDOWS_CERTIFICATE_THUMBPRINT: ${{ steps.authenticode.outputs.thumbprint }}
+        run: |
+          $installer = Get-Item src-tauri/target/release/bundle/nsis/*_x64-setup.exe
+          $signature = Get-AuthenticodeSignature $installer.FullName
+          Write-Output "$($installer.Name)：$($signature.Status)，$($signature.SignerCertificate.Subject)"
+          if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Thumbprint -ne $env:WINDOWS_CERTIFICATE_THUMBPRINT) {
+            throw "安装包的 Authenticode 签名无效：$($signature.StatusMessage)"
+          }
+      - name: 生成 latest.json
+        env:
+          RELEASE_NOTES: ${{ inputs.notes }}
+          UPDATER_PREVIOUS_PUBLIC_KEY: ${{ vars.UPDATER_PREVIOUS_PUBLIC_KEY }}
+        run: node scripts/release.mjs manifest --tag $env:RELEASE_TAG --output "$env:RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 7
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - name: 创建草稿 Release
+        run: |
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            echo "::error::$RELEASE_TAG 已有 Release（含草稿）。确认无用后删除它再重新运行。"
+            exit 1
+          fi
+          flags=(--draft --verify-tag --title "$RELEASE_TAG" --notes-file release/notes.md)
+          if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$RELEASE_TAG" "${flags[@]}" release/*.exe release/*.exe.sig release/latest.json
+          echo "已创建草稿 Release $RELEASE_TAG，核对后在 GitHub 上发布。" >> "$GITHUB_STEP_SUMMARY"

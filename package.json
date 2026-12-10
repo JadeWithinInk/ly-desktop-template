@@ -15,6 +15,7 @@
     "check:commands": "node scripts/check-commands.mjs",
     "test": "vitest run",
     "package": "tauri build",
+    "set-version": "node scripts/set-version.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
