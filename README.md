@@ -11,7 +11,9 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-`pnpm dev:web` 仅运行浏览器预览。调试与正式版分别在当前用户、当前应用标识对应的本地数据目录中使用 development 或 production 子目录，实际路径见“关于”。同一目录只允许一个桌面实例运行。
+`pnpm dev:web` 仅运行浏览器预览。调试与正式版分别在当前用户、当前应用标识对应的本地数据目录中使用 development 或 production 子目录，实际路径见“关于”，二者可以同时运行。
+
+同一数据目录只运行一个桌面实例。再次启动时，已打开的窗口恢复并切到前台，新进程把启动参数交给它后安静退出。参数由 [instance.rs](src-tauri/src/instance.rs) 的 `launched` 接收，目前只写入日志，文件关联等功能在此处理。已运行的实例 10 秒内没有响应时（例如它在另一个 Windows 会话中运行或已卡死），仍提示数据目录被占用。
 
 ## 验证与打包
 

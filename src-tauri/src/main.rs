@@ -2,6 +2,7 @@
 
 mod example_note;
 mod example_settings;
+mod instance;
 mod licensing;
 mod logging;
 mod mcp;
@@ -10,7 +11,7 @@ mod settings;
 mod updates;
 
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::path::PathBuf;
 use tauri::Manager;
 
 #[derive(Serialize, Clone)]
@@ -33,34 +34,14 @@ struct RuntimeConfig {
 fn app_info(state: tauri::State<AppInfo>) -> AppInfo {
     state.inner().clone()
 }
-fn run() -> tauri::Result<()> {
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let root = app
-                .path()
-                .app_local_data_dir()?
-                .join(if cfg!(debug_assertions) {
-                    "development"
-                } else {
-                    "production"
-                });
-            fs::create_dir_all(&root)?;
-            let lease = fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(root.join(".instance.lock"))?;
-            lease.try_lock().map_err(|e| {
-                format!(
-                    "无法独占数据目录 {}，请检查应用是否已打开：{e}",
-                    root.display()
-                )
-            })?;
-            app.manage(lease);
+            let instance = app.state::<instance::Instance>();
+            let root = instance.root().to_path_buf();
             let log_dir = root.join("logs");
             let config: RuntimeConfig = serde_json::from_str(include_str!("../runtime.json"))?;
             app.manage(logging::initialize(
@@ -68,6 +49,7 @@ fn run() -> tauri::Result<()> {
                 config.log_retention_days,
             )?);
             tracing::info!("应用启动");
+            instance.listen(app.handle());
             let preferences = settings::Registry::default()
                 .module::<example_settings::ExampleSettings>()
                 .open(&root)?;
@@ -113,6 +95,7 @@ fn run() -> tauri::Result<()> {
             mcp::mcp_configure,
             updates::update_check,
             updates::update_install,
+            updates::update_progress,
             licensing::license_status,
             licensing::license_activate,
             licensing::license_sync,
@@ -127,7 +110,27 @@ fn run() -> tauri::Result<()> {
             projects::projects_import,
             projects::projects_export
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?;
+    let root = app
+        .path()
+        .app_local_data_dir()?
+        .join(if cfg!(debug_assertions) {
+            "development"
+        } else {
+            "production"
+        });
+    let acquired = tauri::async_runtime::block_on(instance::acquire(
+        &app.config().identifier,
+        &root,
+        &instance::Launch::current(),
+        instance::FORWARD_TIMEOUT,
+    ))?;
+    match acquired {
+        instance::Acquired::Primary(instance) => app.manage(instance),
+        instance::Acquired::Forwarded => return Ok(()),
+    };
+    app.run(|_, _| {});
+    Ok(())
 }
 
 fn main() {

@@ -260,6 +260,114 @@ test("再次检查更新失败 → 撤下旧版本安装入口，重试成功后
   expect(screen.getByRole("button", { name: "安装更新" })).toBeEnabled();
 });
 
+test("确认安装后显示下载进度与安装状态，期间不能重复安装或重新检查，离开再回来仍可见", async () => {
+  let latest: unknown = { revision: 0, phase: "idle" };
+  const publish = async (progress: Record<string, unknown>) => {
+    latest = progress;
+    await emit("updates:progress", progress);
+  };
+  const install = vi.fn(() => new Promise(() => {}));
+  backend({
+    update_check: () => ({ status: "available", version: "2.0.0" }),
+    update_install: install,
+    update_progress: () => latest,
+  });
+  window.history.replaceState(null, "", "#/about");
+  const user = userEvent.setup();
+  render(<App />);
+  await screen.findByText("发现新版本 2.0.0");
+  await user.click(screen.getByRole("button", { name: "安装更新" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.click(dialog.getByRole("button", { name: "下载并安装" }));
+  expect(install).toHaveBeenCalledWith({ expectedVersion: "2.0.0" });
+  expect(screen.getByRole("button", { name: "正在更新…" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "检查更新" })).toBeDisabled();
+
+  await publish({
+    revision: 1,
+    phase: "downloading",
+    version: "2.0.0",
+    downloaded: 3 * 1048576,
+    total: null,
+  });
+  expect(
+    await screen.findByText("正在下载 2.0.0：已下载 3.0 MB"),
+  ).toBeVisible();
+  await publish({
+    revision: 2,
+    phase: "downloading",
+    version: "2.0.0",
+    downloaded: 5 * 1048576,
+    total: 20 * 1048576,
+  });
+  expect(
+    await screen.findByText("正在下载 2.0.0：25%（5.0 MB / 20.0 MB）"),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("progressbar", { name: "更新下载进度" }),
+  ).toHaveAttribute("aria-valuenow", String(5 * 1048576));
+
+  const nav = within(screen.getByRole("navigation", { name: "应用导航" }));
+  await user.click(nav.getByRole("link", { name: "项目" }));
+  await user.click(nav.getByRole("link", { name: "关于" }));
+  expect(
+    await screen.findByText("正在下载 2.0.0：25%（5.0 MB / 20.0 MB）"),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "正在更新…" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "检查更新" })).toBeDisabled();
+
+  await publish({ revision: 3, phase: "installing", version: "2.0.0" });
+  expect(await screen.findByText(/正在校验更新包签名/)).toBeVisible();
+  expect(screen.queryByText(/正在下载/)).toBeNull();
+  expect(install).toHaveBeenCalledOnce();
+});
+
+test("更新安装失败 → 显示原因并保留当前版本，重试时再次安装且不能重复点击", async () => {
+  const install = vi
+    .fn()
+    .mockImplementationOnce(async () => {
+      await emit("updates:progress", {
+        revision: 1,
+        phase: "downloading",
+        version: "2.0.0",
+        downloaded: 0,
+        total: 100,
+      });
+      await emit("updates:progress", {
+        revision: 2,
+        phase: "failed",
+        version: "2.0.0",
+        error: "安装更新失败：签名无效",
+      });
+      throw new Error("安装更新失败：签名无效");
+    })
+    .mockImplementationOnce(() => new Promise(() => {}));
+  backend({
+    update_check: () => ({ status: "available", version: "2.0.0" }),
+    update_install: install,
+  });
+  window.history.replaceState(null, "", "#/about");
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "安装更新" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.click(dialog.getByRole("button", { name: "下载并安装" }));
+  expect(
+    await screen.findByText(
+      "2.0.0 未安装，继续使用当前版本。安装更新失败：签名无效",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText("安装更新失败：签名无效")).toBeNull();
+  expect(screen.getByText("发现新版本 2.0.0")).toBeVisible();
+  expect(screen.getByRole("button", { name: "检查更新" })).toBeEnabled();
+
+  await user.click(screen.getByRole("button", { name: "重试" }));
+  expect(install).toHaveBeenCalledTimes(2);
+  expect(install).toHaveBeenLastCalledWith({ expectedVersion: "2.0.0" });
+  expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
+  expect(screen.getByRole("button", { name: "正在更新…" })).toBeDisabled();
+});
+
 test("收起侧栏后仍能导航，并切换应用主题", async () => {
   const setTheme = vi.fn(({ theme }) => ({ theme }));
   backend({ set_theme: setTheme });

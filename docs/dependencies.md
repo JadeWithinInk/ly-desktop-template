@@ -42,12 +42,16 @@ ESLint 采用各插件的推荐规则集（`pnpm lint`，警告同样视为失�
 | 配置与项目清单 | `serde` 1.0.229、`serde_json` 1.0.154、`uuid` 1.29.3 |
 | 项目包、完整性校验、文件选择 | `zip` 9.8.1、`sha2` 0.11.1、`rfd` 0.18.0 |
 | 运行日志、文本格式、按日期或大小分卷 | `tracing` 0.1.44、`tracing-subscriber` 0.3.23、`flexi_logger` 0.32.0（`trc` 集成） |
-| MCP、异步运行时、本机 HTTP | `rmcp` 3.11.0、`tokio` 1.54.1、`axum` 0.8.9 |
-| 授权服务请求、Windows 设备身份与 DPAPI | `reqwest` 0.13.5、`windows-sys` 0.61.2 |
+| MCP、异步运行时、本机 HTTP、重复启动的命名管道通知 | `rmcp` 3.11.0、`tokio` 1.54.1、`axum` 0.8.9 |
+| 授权服务请求、Windows 设备身份与 DPAPI、重复启动时切换窗口 | `reqwest` 0.13.5、`windows-sys` 0.61.2 |
 
 ## 授权 SDK
 
 `grantmint-offline` 暂无稳定发布。首版沿用 GlueSight 授权客户端已验收的 Git 修订 `7183c40960853a32cb176be2ccb46c7aa75b50fc`。源码清单中的 `0.1.0` 是包内版本。该 SDK 自身的密码学依赖遵循其 Cargo 清单。[SDK 源码清单](https://github.com/JadeWithinInk/grantmint/blob/7183c40960853a32cb176be2ccb46c7aa75b50fc/verifiers/rust/Cargo.toml)
+
+## 单实例
+
+未采用 `tauri-plugin-single-instance`。截至 2.4.4，它在 Windows 上以应用标识（可选附加版本号）命名互斥量和消息窗口，与数据目录无关，会让共用应用标识的调试版与正式版互相挡住。它用 `SendMessageW` 转交以 `|` 拼接的参数（参数本身含 `|` 时会被拆开），已运行实例的主线程卡死时第二个进程会一直阻塞，无法回落到数据目录被占用的提示。模板改用 tokio 命名管道，管道名由应用标识、Windows 会话号和数据目录路径的摘要组成，`.instance.lock` 仍是数据目录独占的依据。
 
 ## 版本与构建
 

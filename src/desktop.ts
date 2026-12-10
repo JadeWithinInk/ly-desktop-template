@@ -45,6 +45,18 @@ export type Update = {
   version?: string;
   notes?: string;
 };
+export const updateProgressChanged = "updates:progress";
+export type UpdateProgress = { revision: number } & (
+  | { phase: "idle" }
+  | {
+      phase: "downloading";
+      version: string;
+      downloaded: number;
+      total: number | null;
+    }
+  | { phase: "installing"; version: string }
+  | { phase: "failed"; version: string; error: string }
+);
 export type License = {
   state:
     | "unconfigured"
