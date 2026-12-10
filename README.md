@@ -16,6 +16,7 @@ pnpm dev
 ## 验证与打包
 
 ```powershell
+pnpm check:commands
 pnpm test
 pnpm build
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
@@ -27,6 +28,7 @@ Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust
 ## 派生新产品
 
 - [初始化名称、应用标识与图标](docs/initialization.md)。初始化后在 [modules.tsx](src/app/modules.tsx) 注册产品页面。
+- [前后端命令](docs/commands.md)。新增 Rust 命令后在命令表登记，前端调用的命令名、参数与返回类型由 `pnpm typecheck` 和 `pnpm check:commands` 校验。
 - [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目目录保存可迁移的资源。
 - [软件授权](docs/licensing.md)。配置外部 Grantmint 服务后可激活和续期，授权状态通过非阻塞提示呈现。
 - [本机 MCP](docs/mcp.md)。默认关闭，设置页可启停和设置端口。空模板的工具清单为空。

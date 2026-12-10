@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { ComponentType } from "react";
-import type { Project } from "../src/desktop";
+import type { Command, Project } from "../src/desktop";
 
 let App: ComponentType;
 beforeAll(async () => {
@@ -26,14 +26,19 @@ afterEach(() => {
 });
 
 function backend(
-  override: Record<string, (args: Record<string, unknown>) => unknown> = {},
+  override: Partial<
+    Record<
+      Command | `plugin:${string}`,
+      (args: Record<string, unknown>) => unknown
+    >
+  > = {},
 ) {
   const records: Project[] = [];
   mockIPC(
     (command, payload) => {
-      if (command in override)
-        return override[command](payload as Record<string, unknown>);
-      switch (command) {
+      const handler = override[command as Command];
+      if (handler) return handler(payload as Record<string, unknown>);
+      switch (command as Command) {
         case "license_status":
           return {
             state: "expired",

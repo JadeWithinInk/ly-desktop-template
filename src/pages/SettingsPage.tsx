@@ -78,7 +78,7 @@ function McpSettings() {
   useEffect(() => {
     if (!desktop) return;
     let active = true;
-    call<Mcp>("mcp_status")
+    call("mcp_status")
       .then((s) => {
         if (active) {
           setStatus(s);
@@ -95,10 +95,11 @@ function McpSettings() {
     };
   }, [retry]);
   async function save() {
+    if (port === "") return;
     setSaving(true);
     setError("");
     try {
-      const next = await call<Mcp>("mcp_configure", { enabled, port });
+      const next = await call("mcp_configure", { enabled, port });
       setStatus(next);
       setEnabled(next.enabled);
       setPort(next.port);

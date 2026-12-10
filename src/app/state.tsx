@@ -12,14 +12,18 @@ import {
   call,
   desktop,
   errorText,
-  type AppInfo,
-  type License,
+  type CommandArgs,
+  type CommandResult,
+  type CommandWith,
   type Projects,
   type Theme,
-  type Update,
 } from "../desktop";
 
-function useDesktopResource<T>(command: string, clearOnError = false) {
+function useDesktopResource<K extends CommandWith<{ args: [] }>>(
+  command: K,
+  clearOnError = false,
+) {
+  type T = CommandResult<K>;
   const [value, setValue] = useState<T | null>(null);
   const [error, setError] = useState("");
   const sequence = useRef(0);
@@ -32,7 +36,7 @@ function useDesktopResource<T>(command: string, clearOnError = false) {
     if (!desktop) return;
     const current = ++sequence.current;
     try {
-      const result = await call<T>(command);
+      const result = await call(command);
       if (sequence.current === current) accept(result);
     } catch (cause) {
       if (sequence.current === current) {
@@ -51,22 +55,22 @@ function useDesktopResource<T>(command: string, clearOnError = false) {
 }
 
 function useDesktopState() {
-  const projects = useDesktopResource<Projects>("projects_list");
-  const settings = useDesktopResource<{ theme: Theme }>("get_settings");
-  const license = useDesktopResource<License>("license_status");
-  const update = useDesktopResource<Update>("update_check", true);
-  const info = useDesktopResource<AppInfo>("app_info");
+  const projects = useDesktopResource("projects_list");
+  const settings = useDesktopResource("get_settings");
+  const license = useDesktopResource("license_status");
+  const update = useDesktopResource("update_check", true);
+  const info = useDesktopResource("app_info");
   const [projectBusy, setProjectBusy] = useState(false);
   const mutating = useRef(false);
-  async function changeProjects(
-    command: string,
-    args?: Record<string, unknown>,
+  async function changeProjects<K extends CommandWith<{ result: Projects }>>(
+    command: K,
+    ...args: CommandArgs<K>
   ) {
     if (mutating.current) throw new Error("请等待当前项目操作完成。");
     mutating.current = true;
     setProjectBusy(true);
     try {
-      projects.accept(await call<Projects>(command, args));
+      projects.accept(await call(command, ...args));
     } finally {
       mutating.current = false;
       setProjectBusy(false);
@@ -76,7 +80,7 @@ function useDesktopState() {
   async function setTheme(next: Theme) {
     settings.accept(
       desktop
-        ? await call<{ theme: Theme }>("set_theme", { theme: next })
+        ? await call("set_theme", { theme: next })
         : { theme: next },
     );
   }
