@@ -16,6 +16,7 @@ mod window_state;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::time::SystemTime;
 use tauri::Manager;
 
 #[derive(Serialize, Clone)]
@@ -78,7 +79,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 app.config(),
             )?));
             let launch = instance::Launch::current();
-            projects::receive_packages(app.handle(), &launch.args, &launch.cwd);
+            if updates::relaunched_after_update(&root, &launch.args, SystemTime::now()) {
+                tracing::info!("更新安装后按原启动参数重启，不再重复导入项目包");
+            } else {
+                projects::receive_packages(app.handle(), &launch.args, &launch.cwd);
+            }
             instance.listen(app.handle());
             app.manage(updates::Updates::default());
             licensing::initialize(root.clone());

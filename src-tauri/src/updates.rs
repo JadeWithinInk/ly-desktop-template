@@ -1,6 +1,10 @@
+use crate::instance::{Instance, Launch};
+use crate::projects::atomic_file;
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, State, Url};
+use std::io::Write;
+use std::path::Path;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 
@@ -8,6 +12,51 @@ pub const UPDATE_PROGRESS: &str = "updates:progress";
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
+const RELAUNCH_FILE: &str = "update-relaunch.json";
+const RELAUNCH_WINDOW: Duration = Duration::from_secs(30 * 60);
+
+#[derive(Serialize, Deserialize)]
+struct Relaunch {
+    args: Vec<String>,
+    at: u64,
+}
+
+fn unix_seconds(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn expect_relaunch(root: &Path, args: &[String], now: SystemTime) {
+    if args.is_empty() {
+        return;
+    }
+    let record = Relaunch {
+        args: args.to_vec(),
+        at: unix_seconds(now),
+    };
+    let written = atomic_file(&root.join(RELAUNCH_FILE), |file| {
+        file.write_all(&serde_json::to_vec(&record)?)
+    });
+    if let Err(e) = written {
+        tracing::warn!(reason = %e, "无法记录更新前的启动参数");
+    }
+}
+
+fn forget_relaunch(root: &Path) {
+    let _ = std::fs::remove_file(root.join(RELAUNCH_FILE));
+}
+
+pub fn relaunched_after_update(root: &Path, args: &[String], now: SystemTime) -> bool {
+    let path = root.join(RELAUNCH_FILE);
+    let Ok(bytes) = std::fs::read(&path) else {
+        return false;
+    };
+    let _ = std::fs::remove_file(&path);
+    serde_json::from_slice::<Relaunch>(&bytes).is_ok_and(|record| {
+        record.args == args && unix_seconds(now).abs_diff(record.at) <= RELAUNCH_WINDOW.as_secs()
+    })
+}
 
 #[derive(Default)]
 pub struct Updates {
@@ -237,6 +286,8 @@ pub async fn update_install(
         update.clone()
     };
     update.timeout = None;
+    let root = app.state::<Instance>().root().to_path_buf();
+    expect_relaunch(&root, &Launch::current().args, SystemTime::now());
     tracing::info!(version = %update.version, "开始下载更新");
     let result = update
         .download_and_install(
@@ -252,6 +303,7 @@ pub async fn update_install(
         )
         .await;
     result.map_err(|e| {
+        forget_relaunch(&root);
         let error = format!("安装更新失败：{e}");
         tracing::warn!(version = %update.version, reason = %e, "更新未安装");
         publish(&app, state.install.fail(error.clone()));
@@ -262,6 +314,43 @@ pub async fn update_install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relaunch_with_recorded_arguments_is_recognized_once_within_the_window() {
+        let data = tempfile::tempdir().unwrap();
+        let root = data.path();
+        let args = vec!["D:\\交付\\产线 A.lyproj".to_string()];
+        let start = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let later = |seconds| start + Duration::from_secs(seconds);
+
+        assert!(!relaunched_after_update(root, &args, start));
+
+        expect_relaunch(root, &args, start);
+        assert!(relaunched_after_update(root, &args, later(120)));
+        assert!(!relaunched_after_update(root, &args, later(121)));
+
+        expect_relaunch(root, &args, start);
+        assert!(!relaunched_after_update(
+            root,
+            &["other.lyproj".into()],
+            later(5)
+        ));
+        assert!(!relaunched_after_update(root, &args, later(6)));
+
+        expect_relaunch(root, &args, start);
+        assert!(!relaunched_after_update(root, &args, later(30 * 60 + 1)));
+
+        expect_relaunch(root, &args, start);
+        forget_relaunch(root);
+        assert!(!relaunched_after_update(root, &args, later(1)));
+
+        expect_relaunch(root, &[], start);
+        assert!(!root.join(RELAUNCH_FILE).exists());
+
+        std::fs::write(root.join(RELAUNCH_FILE), "{").unwrap();
+        assert!(!relaunched_after_update(root, &args, start));
+        assert!(!root.join(RELAUNCH_FILE).exists());
+    }
 
     fn downloading(progress: &Progress) -> (u64, Option<u64>) {
         match progress.phase {
