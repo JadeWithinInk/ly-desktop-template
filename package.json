@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "package": "tauri build",
+    "set-version": "node scripts/set-version.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
