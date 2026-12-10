@@ -123,6 +123,56 @@ test("切换目标项目打开失败 → 当前项目与错误原因同时可见
   expect(within(active).getByText("当前项目")).toBeVisible();
 });
 
+test("保存示例备注 → 写入读取时所属的项目，切换后显示另一项目的备注", async () => {
+  let activeId = "a";
+  const notes: Record<string, { text: string; savedHereAt: string | null }> = {
+    a: { text: "A 的备注", savedHereAt: null },
+    b: { text: "B 的备注", savedHereAt: null },
+  };
+  const snapshot = () => ({
+    projects: [
+      { id: "a", name: "项目 A", description: "" },
+      { id: "b", name: "项目 B", description: "" },
+    ],
+    activeId,
+  });
+  const write = vi.fn(({ projectId, text }) => {
+    notes[projectId] = { text, savedHereAt: "2026-01-02T03:04:05+08:00" };
+    return { projectId, ...notes[projectId] };
+  });
+  backend({
+    projects_list: snapshot,
+    projects_switch: ({ id }) => {
+      activeId = id as string;
+      return snapshot();
+    },
+    example_note_read: () => ({ projectId: activeId, ...notes[activeId] }),
+    example_note_write: write,
+  });
+  window.history.replaceState(null, "", "#/workspace");
+  const user = userEvent.setup();
+  render(<App />);
+  const field = await screen.findByDisplayValue("A 的备注");
+  expect(screen.getByText("尚未在本机保存")).toBeVisible();
+  expect(screen.getByRole("button", { name: "保存备注" })).toBeDisabled();
+  await user.clear(field);
+  await user.type(field, "首件已复检");
+  await user.click(screen.getByRole("button", { name: "保存备注" }));
+  expect(await screen.findByText(/本机上次保存/)).toBeVisible();
+  expect(write).toHaveBeenCalledWith({ projectId: "a", text: "首件已复检" });
+
+  const nav = within(screen.getByRole("navigation", { name: "应用导航" }));
+  await user.click(nav.getByRole("link", { name: "项目" }));
+  const target = within(
+    (await within(screen.getByRole("main")).findByText("项目 B")).closest("li")!,
+  );
+  await user.click(target.getByRole("button", { name: "切换" }));
+  await user.click(nav.getByRole("link", { name: "工作台" }));
+  expect(await screen.findByDisplayValue("B 的备注")).toBeVisible();
+  expect(screen.getByText("尚未在本机保存")).toBeVisible();
+  expect(notes.a.text).toBe("首件已复检");
+});
+
 test("再次检查更新失败 → 撤下旧版本安装入口，重试成功后显示新版本", async () => {
   const check = vi.fn()
     .mockResolvedValueOnce({ status: "available", version: "2.0.0" })
