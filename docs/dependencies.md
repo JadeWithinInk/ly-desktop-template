@@ -46,7 +46,7 @@ Windows 原生构建还需要 MSVC C++ 生成工具和 Windows SDK，桌面运�
 
 ## 版本与构建
 
-[package.json](../package.json) 与 [Cargo.toml](../src-tauri/Cargo.toml) 记录实际的直接依赖。Windows 原生授权适配还用到与 Grantmint v2 协议兼容的编码、随机数、内存清理和 TLS 库。测试签名器只在测试构建中引入。开发命令和验证入口见[仓库首页](../README.md)。
+[package.json](../package.json) 与 [Cargo.toml](../src-tauri/Cargo.toml) 记录实际的直接依赖。Windows 原生授权适配还用到与 Grantmint v2 协议兼容的编码、随机数、内存清理和 TLS 库。TLS 使用 rustls 的 aws-lc-rs 后端并优先协商后量子密钥交换，应用启动时安装为进程默认加密提供者，授权请求、在线更新和本机 MCP 测试客户端共用该提供者。测试签名器只在测试构建中引入。开发命令和验证入口见[仓库首页](../README.md)。
 
 模板的应用壳与默认页面共用 `qing-steel` 的主题和组件。派生页面沿用库组件，页面布局需要的颜色、圆角、排版和间距引用库的公开设计变量。青钢缺少的通用组件或样式可在上游补齐，再通过发布包接入。
 

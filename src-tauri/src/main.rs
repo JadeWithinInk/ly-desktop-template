@@ -32,7 +32,7 @@ fn app_info(state: tauri::State<AppInfo>) -> AppInfo {
     state.inner().clone()
 }
 fn run() -> tauri::Result<()> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
