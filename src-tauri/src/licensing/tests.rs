@@ -11,7 +11,7 @@ use std::{
 
 fn config() -> (Config, SigningKey) {
     let mut bytes = Zeroizing::new([0u8; 32]);
-    getrandom::getrandom(bytes.as_mut()).unwrap();
+    getrandom::fill(bytes.as_mut()).unwrap();
     let key = SigningKey::from_bytes(&bytes);
     (
         Config {

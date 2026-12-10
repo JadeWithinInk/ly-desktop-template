@@ -125,7 +125,7 @@ impl LicenseManager {
         let now = utc_now();
         let store = Store::open_or_initialize(root, |store| {
             let mut seed = [0; 32];
-            getrandom::getrandom(&mut seed).map_err(|_| "系统随机数不可用")?;
+            getrandom::fill(&mut seed).map_err(|_| "系统随机数不可用")?;
             let identity = Identity {
                 product_id: config.product_id.clone(),
                 seed,
