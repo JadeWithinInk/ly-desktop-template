@@ -1,4 +1,4 @@
-use super::{Project, Projects, check_real, invalid, package};
+use super::{Projects, check_real, invalid, package};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -21,15 +21,6 @@ fn ensure_dir(path: &Path) -> io::Result<()> {
 }
 
 impl Projects {
-    pub fn current(&self) -> io::Result<Option<Project>> {
-        let state = self.state()?;
-        Ok(state
-            .active_id
-            .as_deref()
-            .and_then(|id| state.projects.iter().find(|p| p.id == id))
-            .cloned())
-    }
-
     pub fn context(&self, id: &str) -> io::Result<ProjectContext> {
         let (project, dir) = self.source(id)?;
         Ok(ProjectContext {
@@ -216,10 +207,10 @@ mod tests {
         let first = hub.create_for_test("A");
         let second = hub.create_for_test("B");
         fs::write(first.portable_dir("notes").unwrap().join("note.txt"), "A").unwrap();
-        assert_eq!(hub.current().unwrap().unwrap().id, first.id());
+        assert_eq!(hub.current().unwrap().id, first.id());
 
         hub.switch(second.id()).unwrap();
-        let current = hub.current().unwrap().unwrap();
+        let current = hub.current().unwrap();
         assert_eq!(
             (current.id.as_str(), current.name.as_str()),
             (second.id(), "B")
@@ -249,7 +240,7 @@ mod tests {
         fs::write(project.local_dir("cache").unwrap().join("data"), "x").unwrap();
 
         hub.delete(project.id()).unwrap();
-        assert!(hub.current().unwrap().is_none());
+        assert!(hub.current().is_none());
         assert!(hub.context(project.id()).is_err());
         assert!(hub.context("not-a-project").is_err());
         assert!(project.portable_dir("notes").is_err());

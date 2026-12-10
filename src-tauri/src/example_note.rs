@@ -46,7 +46,7 @@ fn save(project: &ProjectContext, text: &str) -> io::Result<Note> {
 }
 
 fn load_current(projects: &Projects) -> io::Result<Option<Note>> {
-    let Some(current) = projects.current()? else {
+    let Some(current) = projects.current() else {
         return Ok(None);
     };
     load(&projects.context(&current.id)?).map(Some)

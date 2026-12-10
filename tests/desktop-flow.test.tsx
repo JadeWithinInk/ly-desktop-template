@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { emit } from "@tauri-apps/api/event";
 import type { ComponentType } from "react";
 import type { Project } from "../src/desktop";
 
@@ -125,6 +126,7 @@ test("切换目标项目打开失败 → 当前项目与错误原因同时可见
 
 test("保存示例备注 → 写入读取时所属的项目，切换后显示另一项目的备注", async () => {
   let activeId = "a";
+  let revision = 1;
   const notes: Record<string, { text: string; savedHereAt: string | null }> = {
     a: { text: "A 的备注", savedHereAt: null },
     b: { text: "B 的备注", savedHereAt: null },
@@ -135,6 +137,7 @@ test("保存示例备注 → 写入读取时所属的项目，切换后显示另
       { id: "b", name: "项目 B", description: "" },
     ],
     activeId,
+    revision,
   });
   const write = vi.fn(({ projectId, text }) => {
     notes[projectId] = { text, savedHereAt: "2026-01-02T03:04:05+08:00" };
@@ -144,6 +147,7 @@ test("保存示例备注 → 写入读取时所属的项目，切换后显示另
     projects_list: snapshot,
     projects_switch: ({ id }) => {
       activeId = id as string;
+      revision++;
       return snapshot();
     },
     example_note_read: () => ({ projectId: activeId, ...notes[activeId] }),
@@ -171,6 +175,51 @@ test("保存示例备注 → 写入读取时所属的项目，切换后显示另
   expect(await screen.findByDisplayValue("B 的备注")).toBeVisible();
   expect(screen.getByText("尚未在本机保存")).toBeVisible();
   expect(notes.a.text).toBe("首件已复检");
+});
+
+test("后端通知当前项目变化 → 界面随之更新，且不被较早的命令结果覆盖", async () => {
+  const records = [
+    { id: "a", name: "项目 A", description: "" },
+    { id: "b", name: "项目 B", description: "" },
+  ];
+  let finishRename = (_: unknown) => {};
+  backend({
+    projects_list: () => ({ projects: records, activeId: "a", revision: 1 }),
+    projects_rename: () => new Promise((resolve) => (finishRename = resolve)),
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  const main = within(screen.getByRole("main"));
+  const row = (name: string) =>
+    within(main.getByText(name).closest("li") as HTMLElement);
+  await main.findByText("项目 A");
+  expect(row("项目 A").getByText("当前项目")).toBeVisible();
+
+  await user.click(row("项目 A").getByRole("button", { name: "编辑项目 A" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.click(dialog.getByRole("button", { name: "编辑项目" }));
+
+  await emit("projects:current-changed", {
+    projects: [records[0], { ...records[1], name: "项目 B2" }],
+    activeId: "b",
+    revision: 3,
+  });
+  expect(await main.findByText("项目 B2")).toBeVisible();
+  expect(row("项目 B2").getByText("当前项目")).toBeVisible();
+  expect(row("项目 A").queryByText("当前项目")).toBeNull();
+
+  finishRename({ projects: records, activeId: "a", revision: 2 });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(row("项目 B2").getByText("当前项目")).toBeVisible();
+  expect(main.queryByText("项目 B")).toBeNull();
+
+  await emit("projects:current-changed", {
+    projects: records,
+    activeId: null,
+    revision: 4,
+  });
+  await main.findByText("项目 B");
+  expect(main.queryByText("当前项目")).toBeNull();
 });
 
 test("再次检查更新失败 → 撤下旧版本安装入口，重试成功后显示新版本", async () => {

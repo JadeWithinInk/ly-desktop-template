@@ -1,6 +1,39 @@
 use super::{Projects, Snapshot};
 use std::io;
-use tauri::State;
+use tauri::{AppHandle, Emitter, Runtime, State};
+use tokio::sync::broadcast::error::RecvError;
+
+pub const CURRENT_PROJECT_CHANGED: &str = "projects:current-changed";
+
+pub fn forward_changes<R: Runtime>(app: &AppHandle<R>, projects: &Projects) {
+    let (app, projects) = (app.clone(), projects.clone());
+    let mut changes = projects.subscribe();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match changes.recv().await {
+                Ok(change) => tracing::info!(
+                    previous = change.previous.map(|p| p.id),
+                    current = change.current.map(|p| p.id),
+                    "当前项目已变化"
+                ),
+                Err(RecvError::Lagged(missed)) => {
+                    tracing::warn!(missed, "当前项目变化通知积压，按最新状态同步界面")
+                }
+                Err(RecvError::Closed) => break,
+            }
+            let sent = projects
+                .snapshot()
+                .map_err(|e| e.to_string())
+                .and_then(|s| {
+                    app.emit(CURRENT_PROJECT_CHANGED, s)
+                        .map_err(|e| e.to_string())
+                });
+            if let Err(error) = sent {
+                tracing::warn!(%error, "无法向界面通知当前项目变化");
+            }
+        }
+    });
+}
 
 async fn blocking<T: Send + 'static>(
     projects: &Projects,

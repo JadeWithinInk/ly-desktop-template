@@ -8,7 +8,12 @@ export const errorText = (error: unknown) =>
 
 export type Theme = "system" | "light" | "dark";
 export type Project = { id: string; name: string; description: string };
-export type Projects = { projects: Project[]; activeId: string | null };
+export type Projects = {
+  projects: Project[];
+  activeId: string | null;
+  revision: number;
+};
+export const currentProjectChanged = "projects:current-changed";
 export type AppInfo = {
   name: string;
   version: string;
