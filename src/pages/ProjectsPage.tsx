@@ -8,6 +8,7 @@ import {
   IconButton,
   List,
   ListItem,
+  SegmentedControl,
   Stack,
   Text,
   TextField,
@@ -25,7 +26,14 @@ import {
 } from "lucide-react";
 import { useApp } from "../app/state";
 import { Failure, PageHeading } from "../app/common";
+import { byRecent, formatOpened, openedAt } from "../app/recent";
 import { call, desktop, errorText, type Project } from "../desktop";
+
+type Order = "name" | "recent";
+const orders = [
+  { value: "name", label: "名称" },
+  { value: "recent", label: "最近打开" },
+] as const;
 
 type Edit =
   { kind: "create" } | { kind: "rename" | "copy" | "delete"; project: Project };
@@ -142,6 +150,7 @@ export function ProjectsPage() {
   const [edit, setEdit] = useState<Edit | null>(null);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [order, setOrder] = useState<Order>("name");
   const { show } = useSnackbar();
   const busy = projectBusy || exporting;
   const perform = async (operation: () => Promise<unknown>) => {
@@ -161,7 +170,10 @@ export function ProjectsPage() {
       setExporting(false);
     }
   };
-  const list = projects.value?.projects ?? [];
+  const list =
+    order === "recent"
+      ? byRecent(projects.value)
+      : (projects.value?.projects ?? []);
   return (
     <>
       <PageHeading title="项目">
@@ -186,9 +198,20 @@ export function ProjectsPage() {
       <Card
         title="本机项目"
         actions={
-          <Text variant="label" muted>
-            {list.length} 个项目
-          </Text>
+          <Stack>
+            <SegmentedControl
+              label="排序"
+              size="sm"
+              value={order}
+              options={[...orders]}
+              onValueChange={(value) =>
+                setOrder(value === "recent" ? "recent" : "name")
+              }
+            />
+            <Text variant="label" muted>
+              {list.length} 个项目
+            </Text>
+          </Stack>
         }
       >
         {!desktop ? (
@@ -211,6 +234,7 @@ export function ProjectsPage() {
           <List className="project-list">
             {list.map((project) => {
               const selected = active?.id === project.id;
+              const opened = openedAt(projects.value, project.id);
               return (
                 <ListItem
                   key={project.id}
@@ -236,6 +260,12 @@ export function ProjectsPage() {
                       )}
                       <Text variant="data" muted>
                         {project.id}
+                      </Text>
+                      <br />
+                      <Text variant="label" muted>
+                        {opened === undefined
+                          ? "尚未在本机打开"
+                          : "上次打开 " + formatOpened(opened)}
                       </Text>
                     </>
                   }

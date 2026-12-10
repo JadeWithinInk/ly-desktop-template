@@ -54,7 +54,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             )?);
             tracing::info!("应用启动");
             window_state::open(app.handle(), &root)?;
-            instance.listen(app.handle());
             let preferences = settings::Registry::default()
                 .module::<example_settings::ExampleSettings>()
                 .open(&root)?;
@@ -75,6 +74,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.manage(preferences);
             app.manage(projects);
             app.manage(tasks);
+            app.manage(projects::Packages::new(projects::PackageType::from_config(
+                app.config(),
+            )?));
+            let launch = instance::Launch::current();
+            projects::receive_packages(app.handle(), &launch.args, &launch.cwd);
+            instance.listen(app.handle());
             app.manage(updates::Updates::default());
             licensing::initialize(root.clone());
             let built_at = env!("APP_BUILD_SECONDS")
@@ -127,7 +132,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             projects::projects_delete,
             projects::projects_copy,
             projects::projects_import,
-            projects::projects_export
+            projects::projects_export,
+            projects::projects_take_imported
         ])
         .build(tauri::generate_context!())?;
     let root = app

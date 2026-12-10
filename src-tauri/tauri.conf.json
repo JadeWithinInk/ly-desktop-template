@@ -39,6 +39,13 @@
     "icon": [
       "icons/icon.ico",
       "icons/icon.png"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["lyproj"],
+        "name": "com.liangyur.lydesktoptemplate.project",
+        "description": "Ly Desktop 项目包"
+      }
     ]
   }
 }

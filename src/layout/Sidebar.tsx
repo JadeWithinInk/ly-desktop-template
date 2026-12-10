@@ -4,6 +4,7 @@ import { FolderKanban, Info, KeyRound, Settings } from "lucide-react";
 import { NavigationDrawer, Select, useSnackbar } from "qing-steel";
 import { useApp } from "../app/state";
 import { modules } from "../app/modules";
+import { projectOptions } from "../app/recent";
 import { errorText } from "../desktop";
 
 const items = [
@@ -51,10 +52,7 @@ export function Sidebar({
               placeholder="未选择项目"
               value={active?.id ?? ""}
               disabled={!snapshot.value?.projects.length || projectBusy}
-              options={(snapshot.value?.projects ?? []).map((p) => ({
-                value: p.id,
-                label: p.name,
-              }))}
+              options={projectOptions(snapshot.value)}
               onValueChange={(id) => {
                 if (id !== active?.id)
                   void changeProjects("projects_switch", { id })

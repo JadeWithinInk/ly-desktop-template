@@ -1,6 +1,7 @@
 use super::{Projects, Snapshot};
 use std::sync::{MutexGuard, PoisonError};
 use tokio::sync::broadcast::{self, error::RecvError};
+use tokio::sync::watch;
 
 pub(super) const BACKLOG: usize = 16;
 
@@ -57,8 +58,13 @@ impl Projects {
         }
     }
 
+    pub(super) fn revisions(&self) -> watch::Receiver<u64> {
+        self.0.revisions.subscribe()
+    }
+
     pub(super) fn commit(&self, state: &mut Snapshot) -> Snapshot {
         state.revision += 1;
+        self.0.revisions.send_replace(state.revision);
         let current = state.current();
         let mut announced = self.announced();
         if *announced != current {
