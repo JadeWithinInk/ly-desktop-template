@@ -1,12 +1,11 @@
-use super::{Projects, Snapshot};
+use super::{PackageImport, Packages, Projects, Snapshot};
 use std::io;
 use tauri::{AppHandle, Emitter, Runtime, State};
 use tokio::sync::broadcast::error::RecvError;
 
-pub const CURRENT_PROJECT_CHANGED: &str = "projects:current-changed";
+pub const PROJECTS_CHANGED: &str = "projects:changed";
 
 pub fn forward_changes<R: Runtime>(app: &AppHandle<R>, projects: &Projects) {
-    let (app, projects) = (app.clone(), projects.clone());
     let mut changes = projects.subscribe();
     tauri::async_runtime::spawn(async move {
         loop {
@@ -17,19 +16,22 @@ pub fn forward_changes<R: Runtime>(app: &AppHandle<R>, projects: &Projects) {
                     "当前项目已变化"
                 ),
                 Err(RecvError::Lagged(missed)) => {
-                    tracing::warn!(missed, "当前项目变化通知积压，按最新状态同步界面")
+                    tracing::warn!(missed, "当前项目变化通知积压")
                 }
                 Err(RecvError::Closed) => break,
             }
+        }
+    });
+    let (app, projects) = (app.clone(), projects.clone());
+    let mut revisions = projects.revisions();
+    tauri::async_runtime::spawn(async move {
+        while revisions.changed().await.is_ok() {
             let sent = projects
                 .snapshot()
                 .map_err(|e| e.to_string())
-                .and_then(|s| {
-                    app.emit(CURRENT_PROJECT_CHANGED, s)
-                        .map_err(|e| e.to_string())
-                });
+                .and_then(|s| app.emit(PROJECTS_CHANGED, s).map_err(|e| e.to_string()));
             if let Err(error) = sent {
-                tracing::warn!(%error, "无法向界面通知当前项目变化");
+                tracing::warn!(%error, "无法向界面通知项目变化");
             }
         }
     });
@@ -92,11 +94,13 @@ pub async fn projects_copy(
 #[tauri::command]
 pub async fn projects_import(
     state: State<'_, Projects>,
+    packages: State<'_, Packages>,
     window: tauri::WebviewWindow,
 ) -> Result<Snapshot, String> {
+    let kind = packages.kind();
     let selected = rfd::AsyncFileDialog::new()
         .set_parent(&window)
-        .add_filter("桌面项目包", &["lyproj"])
+        .add_filter(&kind.description, &[&kind.extension])
         .pick_file()
         .await;
     match selected {
@@ -108,13 +112,15 @@ pub async fn projects_import(
 #[tauri::command]
 pub async fn projects_export(
     state: State<'_, Projects>,
+    packages: State<'_, Packages>,
     window: tauri::WebviewWindow,
     id: String,
 ) -> Result<Option<String>, String> {
+    let kind = packages.kind();
     let path = rfd::AsyncFileDialog::new()
         .set_parent(&window)
-        .add_filter("桌面项目包", &["lyproj"])
-        .set_file_name(format!("project-{id}.lyproj"))
+        .add_filter(&kind.description, &[&kind.extension])
+        .set_file_name(kind.file_name(&format!("project-{id}")))
         .save_file()
         .await;
     let Some(path) = path else { return Ok(None) };
@@ -123,4 +129,9 @@ pub async fn projects_export(
         Ok(Some(path.path().display().to_string()))
     })
     .await
+}
+
+#[tauri::command]
+pub fn projects_take_imported(packages: State<'_, Packages>) -> Vec<PackageImport> {
+    packages.take()
 }

@@ -1,18 +1,22 @@
 mod commands;
 mod context;
 mod events;
+mod launch;
 mod package;
+mod recent;
 
 pub use commands::*;
 pub use context::ProjectContext;
 pub use events::*;
+pub use launch::*;
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -27,6 +31,7 @@ pub struct Project {
 pub struct Snapshot {
     projects: Vec<Project>,
     active_id: Option<String>,
+    opened_at: BTreeMap<String, u64>,
     revision: u64,
 }
 
@@ -45,6 +50,7 @@ struct Inner {
     state: Mutex<Snapshot>,
     current: Mutex<Option<ProjectIdentity>>,
     changes: broadcast::Sender<CurrentProjectChange>,
+    revisions: watch::Sender<u64>,
 }
 
 fn error(message: impl Into<String>) -> io::Error {
@@ -188,15 +194,22 @@ impl Projects {
             Err(err) => return Err(err),
         };
         let active_id = saved.filter(|id| projects.iter().any(|p| p.id == *id));
+        let mut opened_at = recent::load(&root, &projects);
+        if let Some(id) = &active_id {
+            opened_at.insert(id.clone(), recent::now());
+            recent::save(&root, &opened_at);
+        }
         let state = Snapshot {
             projects,
             active_id,
+            opened_at,
             revision: 0,
         };
         Ok(Self(Arc::new(Inner {
             root,
             current: Mutex::new(state.current()),
             changes: broadcast::channel(events::BACKLOG).0,
+            revisions: watch::channel(0).0,
             state: Mutex::new(state),
         })))
     }
@@ -238,6 +251,7 @@ impl Projects {
                 return Err(e);
             }
             state.active_id = Some(project.id.clone());
+            self.record_opened(&mut state, &project.id);
         }
         state.projects.push(project);
         state
@@ -269,6 +283,7 @@ impl Projects {
         metadata(&self.dir(id)?)?;
         self.save_current(Some(id))?;
         state.active_id = Some(id.to_owned());
+        self.record_opened(&mut state, id);
         Ok(self.commit(&mut state))
     }
 
@@ -310,6 +325,7 @@ impl Projects {
             state.active_id = None;
         }
         state.projects.remove(idx);
+        self.forget_opened(&mut state, id);
         let snapshot = self.commit(&mut state);
         drop(state);
         if let Err(err) = fs::remove_dir_all(&trash) {
@@ -327,9 +343,13 @@ impl Projects {
     }
 
     fn import(&self, path: &Path) -> io::Result<Snapshot> {
+        self.import_project(path).map(|(snapshot, _)| snapshot)
+    }
+
+    fn import_project(&self, path: &Path) -> io::Result<(Snapshot, Project)> {
         let staged = Staging::create(&self.0.root)?;
         let project = package::unpack(path, &staged.path)?;
-        self.install(staged, project)
+        Ok((self.install(staged, project.clone())?, project))
     }
 
     fn export(&self, id: &str, target: &Path) -> io::Result<()> {

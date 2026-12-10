@@ -11,6 +11,7 @@ import { AppProvider, useApp } from "./state";
 import { TasksProvider } from "./tasks";
 import { ActionLink } from "./common";
 import { modules } from "./modules";
+import { PackageImports } from "./PackageImports";
 import { desktop } from "../desktop";
 import { Sidebar } from "../layout/Sidebar";
 import { Frame } from "../layout/Frame";
@@ -100,6 +101,7 @@ function Shell() {
         <main id="main-content" className="main-content" ref={contentRef}>
           <div className="page-content">
             <Messages />
+            <PackageImports />
             <ErrorBoundary key={location.pathname}>
               <Routes>
                 <Route path="/" element={<Home />} />

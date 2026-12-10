@@ -28,9 +28,14 @@ export type Project = { id: string; name: string; description: string };
 export type Projects = {
   projects: Project[];
   activeId: string | null;
+  openedAt: Record<string, number>;
   revision: number;
 };
-export const currentProjectChanged = "projects:current-changed";
+export const projectsChanged = "projects:changed";
+export const projectsImported = "projects:imported";
+export type PackageImport =
+  | { status: "imported"; file: string; project: Project }
+  | { status: "failed"; file: string; error: string };
 export type AppInfo = {
   name: string;
   version: string;

@@ -9,9 +9,9 @@ import { parseArgs } from "node:util";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { values } = parseArgs({ options: {
   name: { type: "string" }, package: { type: "string" }, identifier: { type: "string" },
-  icon: { type: "string" }, "dry-run": { type: "boolean" }, help: { type: "boolean" },
+  "project-extension": { type: "string" }, icon: { type: "string" }, "dry-run": { type: "boolean" }, help: { type: "boolean" },
 } });
-const usage = "node scripts/init-product.mjs --name <产品名> --package <包名> --identifier <反向域名> [--icon <方形 PNG>] [--dry-run]";
+const usage = "node scripts/init-product.mjs --name <产品名> --package <包名> --identifier <反向域名> --project-extension <项目包扩展名> [--icon <方形 PNG>] [--dry-run]";
 const fail = message => { throw new Error(message); };
 
 function checkFile(relative) {
@@ -46,6 +46,10 @@ function plan() {
   if (!identifier || !/^(?:[a-z][a-z0-9-]*\.)+[a-z][a-z0-9-]*$/.test(identifier) ||
       identifier.length > 150 || identifier === "com.liangyur.lydesktoptemplate")
     fail("请为派生产品指定独立的反向域名标识，例如 com.example.inspector。");
+  const extension = values["project-extension"];
+  if (!extension || !/^[a-z][a-z0-9]{1,15}$/.test(extension) || extension === "lyproj" ||
+      ["bat","cmd","com","dll","exe","json","lnk","msi","ps1","txt","zip"].includes(extension))
+    fail("请为派生产品指定独立的项目包扩展名：小写字母开头，2–16 个小写字母或数字，不带点，例如 qaproj。");
 
   const changes = [];
   const edit = (relative, transform) => {
@@ -66,9 +70,14 @@ function plan() {
   json("src-tauri/tauri.conf.json", c => {
     const main = c.app?.windows?.find(w => w.label === "main");
     if (!main) fail("未找到 Tauri 主窗口。");
+    const association = c.bundle?.fileAssociations?.[0];
+    if (!association) fail("未找到项目包文件关联 bundle.fileAssociations。");
     c.productName = name;
     c.identifier = identifier;
     main.title = name;
+    association.ext = [extension];
+    association.name = identifier + ".project";
+    association.description = name + " 项目包";
   });
   edit("index.html", b => {
     const html = b.toString();

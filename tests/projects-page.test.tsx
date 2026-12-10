@@ -41,6 +41,7 @@ function backend(override: Partial<Handlers>, initial?: Projects) {
   const snapshot = initial ?? {
     projects: [projectA, projectB],
     activeId: "a",
+    openedAt: {},
     revision: 1,
   };
   mockIPC(
@@ -123,6 +124,7 @@ test("新建项目 → 空白名称不能提交，名称与描述去除首尾空
     created.resolve({
       projects: [created3, projectA, projectB],
       activeId: "c",
+      openedAt: {},
       revision: 2,
     }),
   );
@@ -139,6 +141,7 @@ test("编辑项目保存失败 → 对话框保持打开并显示原因、保留
     .mockResolvedValueOnce({
       projects: [projectB, { id: "a", name: "检验线 A", description: "白班" }],
       activeId: "a",
+      openedAt: {},
       revision: 2,
     });
   backend({ projects_rename: rename });
@@ -230,7 +233,12 @@ test("删除当前项目 → 只提交项目编号，删除后侧栏与工作台
   expect(dialog.getByRole("button", { name: "取消" })).toBeDisabled();
 
   await act(async () =>
-    removed.resolve({ projects: [projectB], activeId: null, revision: 2 }),
+    removed.resolve({
+      projects: [projectB],
+      activeId: null,
+      openedAt: {},
+      revision: 2,
+    }),
   );
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(main().queryByText("项目 A")).toBeNull();
@@ -268,6 +276,7 @@ test("切换项目进行中 → 页面与侧栏的项目操作全部禁用，完
     switched.resolve({
       projects: [projectA, projectB],
       activeId: "b",
+      openedAt: {},
       revision: 2,
     }),
   );
