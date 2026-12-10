@@ -101,3 +101,42 @@ html {
     flex-wrap: wrap;
   }
 }
+.task-center {
+  width: min(380px, calc(100vw - 32px));
+}
+.task-list {
+  display: grid;
+  gap: var(--space-12);
+  max-height: 360px;
+  margin: 0 0 var(--space-8);
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.task-row {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.task-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-spin {
+  animation: task-spin 1s linear infinite;
+}
+@keyframes task-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-spin {
+    animation: none;
+  }
+}
+.report-text {
+  margin: 0;
+  font: var(--text-data);
+  white-space: pre-wrap;
+}

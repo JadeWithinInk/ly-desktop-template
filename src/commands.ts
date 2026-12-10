@@ -7,6 +7,7 @@ import type {
   ModuleSettings,
   Projects,
   Settings,
+  Tasks,
   Theme,
   Update,
   UpdateProgress,
@@ -51,6 +52,10 @@ export type Commands = {
     args: { projectId: string; text: string };
     result: ExampleNote;
   };
+  example_report_start: { args: { projectId: string }; result: number };
+  tasks_list: { result: Tasks };
+  tasks_cancel: { args: { id: number }; result: Tasks };
+  tasks_clear: { result: Tasks };
   projects_list: { result: Projects };
   projects_create: {
     args: { name: string; description: string };

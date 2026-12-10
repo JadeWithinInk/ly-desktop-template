@@ -92,4 +92,22 @@ export type ExampleNote = {
   projectId: string;
   text: string;
   savedHereAt: string | null;
+  report: string | null;
 };
+export type TaskStatus = "running" | "succeeded" | "failed" | "cancelled";
+export type Task = {
+  id: number;
+  title: string;
+  module: string;
+  projectId: string | null;
+  projectName: string | null;
+  status: TaskStatus;
+  progress: number | null;
+  step: string;
+  message: string | null;
+  cancelRequested: boolean;
+  startedAt: string;
+  finishedAt: string | null;
+};
+export type Tasks = { tasks: Task[]; revision: number };
+export const tasksChanged = "tasks:changed";

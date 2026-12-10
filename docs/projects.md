@@ -2,7 +2,7 @@
 
 应用资料根目录下的 `projects/<uuid>/project.json` 保存项目编号、名称、描述与格式版本。业务模块将需要随项目复制和导出的配置、资源放入同级 `portable/<模块名>/`，把本机凭据、绝对路径、运行记录和缓存放入同级 `local/<模块名>/`。复制、导出和导入只处理 `portable/`；`local/` 留在本机，删除项目时一并清理。包内复制文件内容，不保存空目录；需要的目录由模块打开时创建。
 
-`projects/current.json` 保存上次选择的项目编号。启动时按目录读取项目清单，仅重新打开仍然可读的项目。切换时先打开目标项目，再更新本机选择。后台操作应在启动时通过 `Projects::current()` 取得自己的项目编号，后续读写使用该编号。
+`projects/current.json` 保存上次选择的项目编号。启动时按目录读取项目清单，仅重新打开仍然可读的项目。切换时先打开目标项目，再更新本机选择。后台操作应在启动时通过 `Projects::current()` 取得自己的项目编号，后续读写使用该编号；[后台任务](tasks.md)按此约定登记项目编号。
 
 导出的 `.lyproj` 是 ZIP。版本 1 的 `manifest.json` 记录格式标识、版本、项目名称和描述、UTC 导出时间（Unix 秒），以及每个 `portable/` 文件的字节数和 SHA-256。校验值用于发现损坏，不提供发行者身份认证。导入先在独立暂存目录校验内容和路径，再分配独立的项目身份并加入列表。重复导入同一包可得到同名但编号不同的两个项目。模板支持最多 16,384 个资源文件和 8 GiB 解压资源，每个清单最多 8 MiB。
 
@@ -17,6 +17,7 @@
 | `Projects::current()` | 当前项目的编号和名称；未选择项目时为 `None` |
 | `Projects::context(id)` | 按编号取得 `ProjectContext`；项目不在列表中或目录不可读时返回错误 |
 | `ProjectContext::id()` | 上下文所属的项目编号 |
+| `ProjectContext::name()` | 取得上下文时的项目名称 |
 | `ProjectContext::portable_dir(模块名)` | 返回 `portable/<模块名>/`，目录不存在时创建 |
 | `ProjectContext::local_dir(模块名)` | 返回 `local/<模块名>/`，目录不存在时创建 |
 | `projects::atomic_file(路径, 写入函数)` | 先写同目录临时文件，落盘后替换目标文件 |
@@ -50,7 +51,7 @@ pub fn example_note_write(
 }
 ```
 
-命令在 [main.rs](../src-tauri/src/main.rs) 的 `generate_handler!` 中显式注册。读取命令 `example_note_read` 跟随当前项目并返回所属的 `projectId`，页面 [ExamplePage.tsx](../src/pages/ExamplePage.tsx) 保存时把该编号原样传回，因此保存途中切换项目也不会写错项目。模块测试用 `Projects::create_for_test` 在临时目录建立项目。派生产品删除示例时，移除该文件、`main.rs` 中的两条命令和示例页中的备注卡片。
+命令在 [main.rs](../src-tauri/src/main.rs) 的 `generate_handler!` 中显式注册。读取命令 `example_note_read` 跟随当前项目并返回所属的 `projectId`，页面 [ExamplePage.tsx](../src/pages/ExamplePage.tsx) 保存时把该编号原样传回，因此保存途中切换项目也不会写错项目。模块测试用 `Projects::create_for_test` 在临时目录建立项目。同一文件中的示例报告演示后台任务，见[后台任务](tasks.md#示例)。派生产品删除示例时，移除该文件、`main.rs` 中的三条 `example_` 命令、命令表中对应的条目，以及示例页中的备注和报告卡片。
 
 ## 当前项目与变化通知
 

@@ -1,5 +1,6 @@
 use crate::projects::{ProjectIdentity, Projects};
 use crate::settings::Preferences;
+use crate::tasks::Tasks;
 use axum::Router;
 use rmcp::{
     ServerHandler,
@@ -18,12 +19,18 @@ use tokio_util::sync::CancellationToken;
 pub(crate) struct AppTools {
     router: ToolRouter<Self>,
     projects: Projects,
+    tasks: Tasks,
 }
 
 impl AppTools {
     #[allow(dead_code)]
     fn current_project(&self) -> Option<ProjectIdentity> {
         self.projects.current()
+    }
+
+    #[allow(dead_code)]
+    fn tasks(&self) -> &Tasks {
+        &self.tasks
     }
 }
 
@@ -45,12 +52,7 @@ struct Running {
 }
 
 impl Running {
-    fn serve(
-        listener: TcpListener,
-        port: u16,
-        router: ToolRouter<AppTools>,
-        projects: Projects,
-    ) -> Self {
+    fn serve(listener: TcpListener, port: u16, tools: AppTools) -> Self {
         let cancel = CancellationToken::new();
         let config = StreamableHttpServerConfig::default()
             .with_allowed_hosts([format!("127.0.0.1:{port}"), format!("localhost:{port}")])
@@ -62,12 +64,7 @@ impl Running {
             .with_json_response(true)
             .with_cancellation_token(cancel.child_token());
         let service = StreamableHttpService::<AppTools, LocalSessionManager>::new(
-            move || {
-                Ok(AppTools {
-                    router: router.clone(),
-                    projects: projects.clone(),
-                })
-            },
+            move || Ok(tools.clone()),
             Default::default(),
             config,
         );
@@ -110,6 +107,7 @@ impl Drop for Running {
 pub struct Mcp {
     server: Mutex<Option<Running>>,
     projects: Projects,
+    tasks: Tasks,
 }
 
 #[derive(Serialize)]
@@ -120,10 +118,19 @@ pub struct Status {
 }
 
 impl Mcp {
-    pub fn new(projects: Projects) -> Self {
+    pub fn new(projects: Projects, tasks: Tasks) -> Self {
         Self {
             server: Mutex::default(),
             projects,
+            tasks,
+        }
+    }
+
+    fn tools(&self) -> AppTools {
+        AppTools {
+            router: product_tools(),
+            projects: self.projects.clone(),
+            tasks: self.tasks.clone(),
         }
     }
 
@@ -165,8 +172,7 @@ impl Mcp {
         }
         if live_port != requested || !enabled {
             let old = server.take();
-            *server = listener
-                .map(|socket| Running::serve(socket, port, product_tools(), self.projects.clone()));
+            *server = listener.map(|socket| Running::serve(socket, port, self.tools()));
             if let Some(old) = old {
                 old.stop().await;
             }
@@ -214,6 +220,7 @@ pub async fn mcp_configure(
 mod tests {
     use super::*;
     use crate::settings::Registry;
+    use crate::tasks::{NewTask, TaskStatus};
     use serde_json::{Value, json};
 
     #[rmcp::tool_router(router = sample_tools)]
@@ -233,10 +240,36 @@ mod tests {
         }
     }
 
+    #[rmcp::tool_router(router = task_tools)]
+    impl AppTools {
+        #[rmcp::tool(description = "Start a task in the current project")]
+        fn start_sample_task(&self) -> String {
+            let task = NewTask {
+                module: "sample",
+                title: "Sample task".into(),
+                project_id: self.current_project().map(|project| project.id),
+            };
+            self.tasks()
+                .start(task, |task| async move {
+                    task.progress(Some(0.5), "halfway");
+                    Ok(task.project()?.name().to_owned())
+                })
+                .map_or_else(|error| error, |id| id.to_string())
+        }
+    }
+
     fn workspace() -> (tempfile::TempDir, Projects) {
         let dir = tempfile::tempdir().unwrap();
         let projects = Projects::open(dir.path()).unwrap();
         (dir, projects)
+    }
+
+    fn tools(router: ToolRouter<AppTools>, projects: &Projects) -> AppTools {
+        AppTools {
+            router,
+            projects: projects.clone(),
+            tasks: Tasks::new(projects.clone()),
+        }
     }
 
     async fn request(url: &str, method: &str, params: Value) -> Value {
@@ -265,7 +298,7 @@ mod tests {
         for (router, registered) in [(product_tools(), false), (AppTools::sample_tools(), true)] {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
             let port = listener.local_addr().unwrap().port();
-            let running = Running::serve(listener, port, router, projects.clone());
+            let running = Running::serve(listener, port, tools(router, &projects));
             let url = format!("http://127.0.0.1:{port}/mcp");
             let list = request(&url, "tools/list", json!({})).await;
             let tools = list["result"]["tools"]
@@ -289,7 +322,7 @@ mod tests {
         let (_dir, projects) = workspace();
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let running = Running::serve(listener, port, AppTools::project_tools(), projects.clone());
+        let running = Running::serve(listener, port, tools(AppTools::project_tools(), &projects));
         let url = format!("http://127.0.0.1:{port}/mcp");
         let current = async || {
             let params = json!({"name":"current_project_name","arguments":{}});
@@ -313,10 +346,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn registered_tool_starts_task_bound_to_current_project() {
+        let (_dir, projects) = workspace();
+        let tools = tools(AppTools::task_tools(), &projects);
+        let tasks = tools.tasks.clone();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let running = Running::serve(listener, port, tools);
+        let url = format!("http://127.0.0.1:{port}/mcp");
+        projects.create("A".into(), "".into()).unwrap();
+        let params = json!({"name":"start_sample_task","arguments":{}});
+        let call = request(&url, "tools/call", params).await;
+        let id: u64 = call["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let done = tasks.wait(id).await;
+        assert_eq!(done.status, TaskStatus::Succeeded);
+        let done = serde_json::to_value(done).unwrap();
+        assert_eq!(done["projectName"], "A");
+        assert_eq!(done["message"], "A");
+        assert_eq!(done["module"], "sample");
+        running.stop().await;
+    }
+
+    #[tokio::test]
     async fn port_conflict_preserves_previous_endpoint_and_restart_preference() {
         let dir = tempfile::tempdir().unwrap();
         let prefs = Registry::default().open(dir.path()).unwrap();
-        let state = Mcp::new(Projects::open(dir.path()).unwrap());
+        let projects = Projects::open(dir.path()).unwrap();
+        let state = Mcp::new(projects.clone(), Tasks::new(projects));
         let reserved = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let port = reserved.local_addr().unwrap().port();
         drop(reserved);
