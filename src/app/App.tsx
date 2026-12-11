@@ -13,7 +13,7 @@ import { TasksProvider } from "./tasks";
 import { ShortcutsProvider } from "./shortcuts";
 import { LeavePageGuard, UnsavedProvider } from "./unsaved";
 import { ActionLink } from "./common";
-import { modules } from "./modules";
+import { modules } from "../product/pages";
 import { PackageImports } from "./PackageImports";
 import { RecoveryNotice } from "./recovery";
 import { desktop } from "../desktop";

@@ -331,6 +331,9 @@ export class Workspace {
       const { browser, page } = await connect(endpoint, STARTUP_TIMEOUT);
       const app = new DesktopApp(child, browser, page, output, endpoint);
       this.apps.push(app);
+      await page.waitForFunction(() => "__TAURI_INTERNALS__" in window, null, {
+        timeout: STARTUP_TIMEOUT,
+      });
       const info = await invoke<{ dataDir: string }>(page, "app_info");
       if (resolve(info.dataDir).toLowerCase() !== this.dataDir.toLowerCase())
         throw new Error(`应用没有使用临时数据目录：${info.dataDir}`);

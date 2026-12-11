@@ -1,10 +1,25 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const rustDir = join(root, "src-tauri", "src");
-const tableFile = join(root, "src", "commands.ts");
+const macroFile = join(rustDir, "invoke.rs");
+const sides = {
+  framework: {
+    label: "框架",
+    entry: join(rustDir, "main.rs"),
+    table: join(root, "src", "commands.ts"),
+    type: "FrameworkCommands",
+  },
+  product: {
+    label: "产品",
+    entry: join(rustDir, "product", "mod.rs"),
+    table: join(root, "src", "product", "commands.ts"),
+    type: "ProductCommands",
+  },
+};
+const productDir = join(rustDir, "product");
 const injected = new Set([
   "State",
   "AppHandle",
@@ -115,18 +130,32 @@ const camel = (name) =>
     .join("");
 
 function rustCommands() {
-  const registered = new Set();
+  const registered = new Map();
   const defined = new Map();
+  const problems = [];
   for (const file of rustFiles(rustDir)) {
+    if (file === macroFile) continue;
     const source = readFileSync(file, "utf8");
     const code = mask(source, true);
-    for (const macro of code.matchAll(/\bgenerate_handler\s*!\s*[[({]/g)) {
+    const side = file.startsWith(productDir + sep) ? "product" : "framework";
+    for (const macro of code.matchAll(/\bgenerate_handler\s*!/g))
+      problems.push(
+        `${shown(file)}:${lineOf(code, macro.index)}：直接使用了 generate_handler!，请改用 commands! 在${sides.framework.label}或${sides.product.label}入口登记`,
+      );
+    for (const macro of code.matchAll(/\bcommands\s*!\s*[[({]/g)) {
       const open = macro.index + macro[0].length - 1;
       for (const path of split(
         code.slice(open + 1, closing(code, open, file)),
         ",",
-      ))
-        registered.add(path.split("::").pop().trim());
+      )) {
+        const name = path.split("::").pop().trim();
+        const at = { side, file };
+        if (registered.has(name))
+          problems.push(
+            `${name}：重复登记（${[registered.get(name), at].map((r) => shown(r.file)).join("、")}）`,
+          );
+        else registered.set(name, at);
+      }
     }
     for (const attribute of code.matchAll(/#\s*\[\s*tauri\s*::\s*command\b/g)) {
       const attributeEnd = closing(
@@ -135,6 +164,10 @@ function rustCommands() {
         file,
       );
       const options = source.slice(attribute.index, attributeEnd);
+      if (/\brename\s*=/.test(options))
+        problems.push(
+          `${shown(file)}:${lineOf(code, attribute.index)}：不支持 #[tauri::command(rename = ...)]，命令按函数名分派，请直接修改函数名`,
+        );
       let at = attributeEnd + 1;
       for (;;) {
         const next = /^\s*#\s*\[/.exec(code.slice(at));
@@ -173,60 +206,78 @@ function rustCommands() {
       defined.set(fn[1], [...(defined.get(fn[1]) ?? []), { file, args }]);
     }
   }
-  if (!registered.size)
-    throw new CheckError(
-      `${shown(rustDir)}：未找到 generate_handler! 注册列表`,
-    );
-  return { registered, defined };
+  for (const { label, entry } of Object.values(sides))
+    if (![...registered.values()].some((r) => r.file === entry))
+      throw new CheckError(
+        `${shown(entry)}：未找到${label}的 commands! 登记列表`,
+      );
+  return { registered, defined, problems };
 }
 
-function members(code) {
+function lineOf(code, offset) {
+  return code.slice(0, offset).split("\n").length;
+}
+
+function members(code, file) {
   const result = new Map();
   for (const member of split(code, ";,")) {
     const key = /^(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*\??\s*:/.exec(member);
-    if (!key)
-      throw new CheckError(`${shown(tableFile)}：无法解析「${member}」`);
+    if (!key) throw new CheckError(`${shown(file)}：无法解析「${member}」`);
     result.set(key[1], member.slice(key[0].length).trim());
   }
   return result;
 }
 
-function inline(type, label) {
-  if (!type?.startsWith("{") || closing(type, 0, tableFile) !== type.length - 1)
+function inline(type, label, file) {
+  if (!type?.startsWith("{") || closing(type, 0, file) !== type.length - 1)
     throw new CheckError(
-      `${shown(tableFile)}：${label} 需直接写成 { 字段: 类型 } 的对象类型`,
+      `${shown(file)}：${label} 需直接写成 { 字段: 类型 } 的对象类型`,
     );
-  return members(type.slice(1, -1));
+  return members(type.slice(1, -1), file);
 }
 
 function tableCommands() {
-  const code = mask(readFileSync(tableFile, "utf8"), false);
-  const head = /\bexport\s+type\s+Commands\s*=\s*\{/.exec(code);
-  if (!head)
-    throw new CheckError(`${shown(tableFile)}：未找到 export type Commands`);
-  const open = head.index + head[0].length - 1;
   const table = new Map();
-  for (const [name, entry] of members(
-    code.slice(open + 1, closing(code, open, tableFile)),
-  )) {
-    const fields = inline(entry, name);
-    table.set(
-      name,
-      fields.has("args")
-        ? [...inline(fields.get("args"), `${name} 的 args`).keys()]
-        : [],
+  const problems = [];
+  for (const [side, { table: file, type }] of Object.entries(sides)) {
+    const code = mask(readFileSync(file, "utf8"), false);
+    const head = new RegExp(`\\bexport\\s+type\\s+${type}\\s*=\\s*\\{`).exec(
+      code,
     );
+    if (!head)
+      throw new CheckError(`${shown(file)}：未找到 export type ${type}`);
+    const open = head.index + head[0].length - 1;
+    for (const [name, entry] of members(
+      code.slice(open + 1, closing(code, open, file)),
+      file,
+    )) {
+      const fields = inline(entry, name, file);
+      if (table.has(name))
+        problems.push(
+          `${name}：命令表重复登记（${shown(table.get(name).file)}、${shown(file)}）`,
+        );
+      table.set(name, {
+        side,
+        file,
+        args: fields.has("args")
+          ? [...inline(fields.get("args"), `${name} 的 args`, file).keys()]
+          : [],
+      });
+    }
   }
-  return table;
+  return { table, problems };
 }
 
 function compare() {
-  const { registered, defined } = rustCommands();
-  const table = tableCommands();
+  const rust = rustCommands();
+  const { registered, defined } = rust;
+  const { table, problems: tableProblems } = tableCommands();
   const braces = (names) =>
     names.length ? `{ ${names.join(", ")} }` : "无参数";
-  const problems = [];
-  for (const name of registered) {
+  const problems = [...rust.problems, ...tableProblems];
+  for (const [name, { side }] of registered) {
+    const expected = sides[side];
+    const entry = table.get(name);
     const found = defined.get(name) ?? [];
     if (!found.length)
       problems.push(
@@ -236,31 +287,38 @@ function compare() {
       problems.push(
         `${name}：存在多处同名命令定义（${found.map((d) => shown(d.file)).join("、")}）`,
       );
-    else if (!table.has(name))
+    else if (!entry)
       problems.push(
-        `${name}：已在 generate_handler! 注册，命令表缺少条目（Rust 参数：${braces(found[0].args)}）`,
+        `${name}：已在${expected.label}入口登记，${shown(expected.table)} 的 ${expected.type} 缺少条目（Rust 参数：${braces(found[0].args)}）`,
       );
-    else if (
-      [...found[0].args].sort().join() !== [...table.get(name)].sort().join()
-    )
+    else if (entry.side !== side)
       problems.push(
-        `${name}：参数不一致，Rust（${shown(found[0].file)}）为 ${braces(found[0].args)}，命令表为 ${braces(table.get(name))}`,
+        `${name}：已在${expected.label}入口登记，命令表条目却在 ${shown(entry.file)}，应移到 ${shown(expected.table)} 的 ${expected.type}`,
+      );
+    else if ([...found[0].args].sort().join() !== [...entry.args].sort().join())
+      problems.push(
+        `${name}：参数不一致，Rust（${shown(found[0].file)}）为 ${braces(found[0].args)}，命令表为 ${braces(entry.args)}`,
       );
   }
-  for (const name of table.keys())
+  for (const [name, { file }] of table)
     if (!registered.has(name))
-      problems.push(`${name}：命令表中存在，但未在 generate_handler! 注册`);
-  return { count: registered.size, problems };
+      problems.push(`${name}：${shown(file)} 中存在，但未在 commands! 中登记`);
+  const count = (side) =>
+    [...registered.values()].filter((r) => r.side === side).length;
+  return {
+    summary: `框架 ${count("framework")} 个、产品 ${count("product")} 个`,
+    problems,
+  };
 }
 
 try {
-  const { count, problems } = compare();
+  const { summary, problems } = compare();
   if (problems.length) {
-    console.error(`命令表 ${shown(tableFile)} 与 Rust 命令不一致：`);
+    console.error("命令表与 Rust 命令不一致：");
     for (const problem of problems) console.error(`  - ${problem}`);
     console.error("登记步骤见 docs/commands.md。");
     process.exitCode = 1;
-  } else console.log(`命令表与 Rust 注册一致，共 ${count} 个命令。`);
+  } else console.log(`命令表与 Rust 登记一致：${summary}。`);
 } catch (error) {
   if (!(error instanceof CheckError)) throw error;
   console.error(error.message);

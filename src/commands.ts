@@ -1,7 +1,6 @@
 import type {
   AppInfo,
   License,
-  ExampleNote,
   Mcp,
   ModuleName,
   ModuleSettings,
@@ -16,8 +15,12 @@ import type {
   Update,
   UpdateProgress,
 } from "./desktop";
+import type { ProductCommands } from "./product/commands";
 
-export type Commands = {
+type Disjoint<F, P extends { [K in keyof F & keyof P]: never }> = F & P;
+export type Commands = Disjoint<FrameworkCommands, ProductCommands>;
+
+export type FrameworkCommands = {
   app_info: { result: AppInfo };
   get_settings: { result: Settings };
   set_theme: { args: { theme: Theme }; result: Settings };
@@ -59,12 +62,6 @@ export type Commands = {
     result: License;
   };
   license_sync: { result: License };
-  example_note_read: { result: ExampleNote | null };
-  example_note_write: {
-    args: { projectId: string; text: string };
-    result: ExampleNote;
-  };
-  example_report_start: { args: { projectId: string }; result: number };
   tasks_list: { result: Tasks };
   tasks_cancel: { args: { id: number }; result: Tasks };
   tasks_clear: { result: Tasks };

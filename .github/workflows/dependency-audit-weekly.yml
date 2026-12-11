@@ -1,0 +1,32 @@
+name: Weekly dependency audit
+on:
+  schedule:
+    - cron: "23 1 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    uses: ./.github/workflows/dependency-audit.yml
+  report:
+    needs: audit
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: 登记审计失败
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="依赖安全审计失败"
+          body="定时依赖审计于 $(date -u +%F) 失败：$RUN_URL。处理方式见 docs/dependencies.md 的“审计失败时”。"
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

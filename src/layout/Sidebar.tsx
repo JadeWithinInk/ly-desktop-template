@@ -10,7 +10,7 @@ import {
 import { NavigationDrawer, Select, useSnackbar } from "qing-steel";
 import { useApp } from "../app/state";
 import { useUnsaved } from "../app/unsaved";
-import { modules } from "../app/modules";
+import { modules } from "../product/pages";
 import { projectOptions } from "../app/recent";
 import { errorText } from "../desktop";
 import { useI18n, type Key } from "../i18n";

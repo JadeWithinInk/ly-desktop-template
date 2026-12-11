@@ -24,12 +24,12 @@ pub(crate) struct AppTools {
 
 impl AppTools {
     #[allow(dead_code)]
-    fn current_project(&self) -> Option<ProjectIdentity> {
+    pub(crate) fn current_project(&self) -> Option<ProjectIdentity> {
         self.projects.current()
     }
 
     #[allow(dead_code)]
-    fn tasks(&self) -> &Tasks {
+    pub(crate) fn tasks(&self) -> &Tasks {
         &self.tasks
     }
 }
@@ -39,10 +39,6 @@ impl ServerHandler for AppTools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
     }
-}
-
-fn product_tools() -> ToolRouter<AppTools> {
-    ToolRouter::new()
 }
 
 struct Running {
@@ -106,6 +102,7 @@ impl Drop for Running {
 
 pub struct Mcp {
     server: Mutex<Option<Running>>,
+    router: ToolRouter<AppTools>,
     projects: Projects,
     tasks: Tasks,
 }
@@ -118,9 +115,10 @@ pub struct Status {
 }
 
 impl Mcp {
-    pub fn new(projects: Projects, tasks: Tasks) -> Self {
+    pub fn new(projects: Projects, tasks: Tasks, router: ToolRouter<AppTools>) -> Self {
         Self {
             server: Mutex::default(),
+            router,
             projects,
             tasks,
         }
@@ -128,7 +126,7 @@ impl Mcp {
 
     fn tools(&self) -> AppTools {
         AppTools {
-            router: product_tools(),
+            router: self.router.clone(),
             projects: self.projects.clone(),
             tasks: self.tasks.clone(),
         }
@@ -295,7 +293,7 @@ mod tests {
     #[tokio::test]
     async fn empty_template_and_registered_tool_have_distinct_discovery_and_call_results() {
         let (_dir, projects) = workspace();
-        for (router, registered) in [(product_tools(), false), (AppTools::sample_tools(), true)] {
+        for (router, registered) in [(ToolRouter::new(), false), (AppTools::sample_tools(), true)] {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
             let port = listener.local_addr().unwrap().port();
             let running = Running::serve(listener, port, tools(router, &projects));
@@ -376,7 +374,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let prefs = Registry::default().open(dir.path()).unwrap();
         let projects = Projects::open(dir.path()).unwrap();
-        let state = Mcp::new(projects.clone(), Tasks::new(projects));
+        let state = Mcp::new(projects.clone(), Tasks::new(projects), ToolRouter::new());
         let reserved = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let port = reserved.local_addr().unwrap().port();
         drop(reserved);

@@ -8,7 +8,7 @@
 | 撤销栈 | [history.ts](../src/app/history.ts)、[editing.tsx](../src/app/editing.tsx) 的 `useUndoHistory` | 快照式撤销重做，合并连续输入，有上限和保存点，按项目隔离 |
 | 快捷键 | [shortcuts.tsx](../src/app/shortcuts.tsx) 的 `useShortcut` | 集中注册，分全局 / 页面作用域，输入框内默认让给原生行为，开发期报告冲突 |
 
-只做查看的模块可以都不接。示例见 [ExamplePage.tsx](../src/pages/ExamplePage.tsx) 的项目备注：编辑后标题栏出现“未保存”，`Ctrl+S` 保存，`Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` 撤销重做，关窗、切项目、离开页面都会先询问。
+只做查看的模块可以都不接。示例见 [ExamplePage.tsx](../src/product/ExamplePage.tsx) 的项目备注：编辑后标题栏出现“未保存”，`Ctrl+S` 保存，`Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` 撤销重做，关窗、切项目、离开页面都会先询问。
 
 ## 登记未保存修改
 
