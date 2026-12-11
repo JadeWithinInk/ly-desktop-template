@@ -183,7 +183,7 @@ test("示例报告在后台运行：显示进度并写入项目，可取消；�
   await expect(progress).toBeHidden();
   await expect(page.getByText(/备注字数：0/)).toBeVisible();
   const report = readFileSync(reportFile, "utf8");
-  expect(report).toMatch(/^项目：报告项目\n/);
+  expect(report).toMatch(/^示例报告\n项目：报告项目\n/);
 
   await start.click();
   await expect(progress).toBeVisible();
@@ -209,7 +209,10 @@ test("示例报告在后台运行：显示进度并写入项目，可取消；�
   expect(logs).toMatch(/后台任务已结束 task=3 status=Cancelled/);
   expect(logs).not.toContain("退出等待超时");
   expect(readFileSync(reportFile, "utf8")).toBe(report);
-  expect(readdirSync(join(reportFile, ".."))).toEqual(["report.txt"]);
+  expect(readdirSync(join(reportFile, ".."))).toEqual([
+    ".version.json",
+    "report.txt",
+  ]);
 });
 
 test("关于页显示版本、源码修订与重定向后的数据目录；授权未配置时不打扰", async ({

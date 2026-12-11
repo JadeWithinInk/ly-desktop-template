@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Rust 单元测试 | `cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` | 各模块的逻辑与文件格式：项目、设置迁移、授权、诊断包、后台任务、关窗拦截、单实例命名管道、数据目录解析；用 `tauri::test` 的模拟运行时检查事件载荷 | 真实窗口、WebView2、`tauri.conf.json` 经代码生成后的运行时配置 |
 | 命令表校验 | `pnpm typecheck`、`pnpm check:commands` | 前端调用的命令名、参数名与类型，见[前后端命令](commands.md) | Rust 返回结构体的字段改动 |
-| 前端流程测试 | `pnpm test` | `tests/*.test.tsx` 在 jsdom 中渲染整个应用，`invoke` 与事件全部打桩，覆盖页面状态、按钮禁用、错误提示、事件与命令结果的先后顺序 | 打桩与真实后端不一致的地方 |
+| 前端流程测试 | `pnpm test` | `tests/*.test.tsx` 在 jsdom 中渲染整个应用，`invoke` 与事件全部打桩，覆盖页面状态、按钮禁用、错误提示、事件与命令结果的先后顺序；`tests/template-sync.test.ts` 在临时 Git 仓库中运行初始化与模板同步脚本 | 打桩与真实后端不一致的地方 |
 | 冒烟测试 | `pnpm smoke` | 构建调试版，启动真实进程和 WebView2 窗口，经真实 IPC 和事件走一遍主路径，检查磁盘上的结果、进程退出码与实例数量 | 正式版特有的行为、外部服务、系统对话框，见文末 |
 
 CI 在每个 PR 上依次运行上面全部检查，冒烟测试放在最后，失败时上传截图与日志（artifact `smoke-results`）。

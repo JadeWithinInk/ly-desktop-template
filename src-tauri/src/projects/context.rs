@@ -1,13 +1,27 @@
-use super::{Projects, check_real, invalid, package};
+use super::{Projects, check_real, error, invalid, package};
+use crate::settings::{PROJECT_FILE, ProjectStore};
+use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ProjectContext {
     id: String,
     name: String,
     dir: PathBuf,
+    blocked: Vec<(String, String)>,
+    hub: Projects,
+}
+
+impl fmt::Debug for ProjectContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProjectContext")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("dir", &self.dir)
+            .finish_non_exhaustive()
+    }
 }
 
 fn ensure_dir(path: &Path) -> io::Result<()> {
@@ -23,11 +37,20 @@ fn ensure_dir(path: &Path) -> io::Result<()> {
 
 impl Projects {
     pub fn context(&self, id: &str) -> io::Result<ProjectContext> {
-        let (project, dir) = self.source(id)?;
+        let mut opened = self.opened()?;
+        let (project, dir) = self.ensure(&mut opened, id)?;
+        let blocked = opened
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(|problem| (problem.module.clone(), problem.to_string()))
+            .collect();
         Ok(ProjectContext {
             id: project.id,
             name: project.name,
             dir,
+            hub: self.clone(),
+            blocked,
         })
     }
 }
@@ -49,9 +72,45 @@ impl ProjectContext {
         self.module_dir("local", module)
     }
 
+    pub(crate) fn with_settings<T>(
+        &self,
+        work: impl FnOnce(&ProjectStore) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let state = self.hub.state().map_err(|e| e.to_string())?;
+        if !state.projects.iter().any(|p| p.id == self.id) {
+            return Err(error("找不到项目").to_string());
+        }
+        let portable = self.dir.join("portable");
+        let usable = check_real(&self.dir)
+            .and_then(|_| check_real(&portable))
+            .and_then(|m| {
+                m.is_dir()
+                    .then_some(())
+                    .ok_or_else(|| invalid("项目资源目录不可用"))
+            });
+        usable.map_err(|e| e.to_string())?;
+        let local = || {
+            let path = self.dir.join("local");
+            ensure_dir(&path)?;
+            Ok(path)
+        };
+        work(&ProjectStore::new(
+            &self.id,
+            portable,
+            &local,
+            &self.hub.0.settings,
+        ))
+    }
+
     fn module_dir(&self, area: &str, module: &str) -> io::Result<PathBuf> {
         if module.chars().count() > 64 || !package::valid_part(module) {
             return Err(invalid(format!("模块名无效：{module}")));
+        }
+        if area == "portable" && module.eq_ignore_ascii_case(PROJECT_FILE) {
+            return Err(invalid(format!("{PROJECT_FILE} 是项目设置的保留文件名")));
+        }
+        if let Some((_, reason)) = self.blocked.iter().find(|(name, _)| name == module) {
+            return Err(invalid(reason.clone()));
         }
         check_real(&self.dir)?;
         let mut path = self.dir.join(area);
@@ -74,6 +133,13 @@ impl Projects {
             .find(|p| known.iter().all(|k| k.id != p.id))
             .unwrap();
         self.context(&created.id).unwrap()
+    }
+}
+
+#[cfg(test)]
+impl ProjectContext {
+    pub fn dir_for_test(&self) -> &Path {
+        &self.dir
     }
 }
 
@@ -203,6 +269,55 @@ mod tests {
         assert_eq!(
             fs::read_to_string(original.local_dir("notes").unwrap().join("cache.bin")).unwrap(),
             "仅限本机"
+        );
+    }
+
+    #[test]
+    fn project_settings_travel_with_copy_and_package_but_backups_stay() {
+        use crate::example_settings::ExampleProjectSettings as Report;
+        let data = tempdir().unwrap();
+        let backup = tempdir().unwrap();
+        let hub = Projects::open(data.path()).unwrap();
+        let original = hub.create_for_test("原项目");
+        let root = hub.dir(original.id()).unwrap();
+        fs::write(
+            root.join("portable").join(PROJECT_FILE),
+            r#"{"schema":1,"modules":{"example-report":{"version":1,"data":{"reportTitle":""}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            original.settings::<Report>().unwrap().report_title,
+            "示例报告"
+        );
+        original
+            .update_settings::<Report>(|s| s.report_title = "随项目走".into())
+            .unwrap();
+        assert_eq!(fs::read_dir(root.join("local")).unwrap().count(), 1);
+
+        hub.copy(original.id(), "副本".into()).unwrap();
+        let copied = added(&hub, &[original.id()]);
+        let pack = backup.path().join("project.lyproj");
+        hub.export(original.id(), &pack).unwrap();
+        hub.import(&pack).unwrap();
+        let imported = added(&hub, &[original.id(), copied.id()]);
+
+        let archive = ZipArchive::new(File::open(&pack).unwrap()).unwrap();
+        let mut packed: Vec<_> = archive.file_names().map(Result::unwrap).collect();
+        packed.sort();
+        assert_eq!(packed, ["manifest.json", "portable/settings.json"]);
+        for project in [&copied, &imported] {
+            assert_eq!(
+                project.settings::<Report>().unwrap().report_title,
+                "随项目走"
+            );
+            assert!(!hub.dir(project.id()).unwrap().join("local").exists());
+        }
+        copied
+            .update_settings::<Report>(|s| s.report_title = "副本标题".into())
+            .unwrap();
+        assert_eq!(
+            original.settings::<Report>().unwrap().report_title,
+            "随项目走"
         );
     }
 

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { Fragment, useId, useState, type FormEvent } from "react";
 import {
   Button,
   Card,
@@ -19,6 +19,7 @@ import {
   Download,
   Folder,
   FolderOpen,
+  FolderX,
   Pencil,
   Plus,
   Trash2,
@@ -28,8 +29,15 @@ import { useApp } from "../app/state";
 import { useUnsaved } from "../app/unsaved";
 import { Failure, PageHeading } from "../app/common";
 import { byRecent, openedAt } from "../app/recent";
-import { call, desktop, errorText, type Project } from "../desktop";
-import { useI18n } from "../i18n";
+import {
+  call,
+  desktop,
+  errorText,
+  type ModuleProblem,
+  type Project,
+  type UnavailableProject,
+} from "../desktop";
+import { useI18n, type I18n } from "../i18n";
 
 type Order = "name" | "recent";
 const orders = [
@@ -37,8 +45,109 @@ const orders = [
   { value: "recent", label: "projects.byRecent" },
 ] as const;
 
+const problemLabels = {
+  newer: "projects.needsNewer",
+  failed: "projects.migrationFailed",
+  damaged: "projects.damaged",
+} as const;
+
+const moduleText = (t: I18n["t"], problem: ModuleProblem) =>
+  problem.kind === "newer"
+    ? t("projects.moduleNewer", problem)
+    : t(
+        problem.kind === "failed"
+          ? "projects.moduleFailed"
+          : "projects.moduleDamaged",
+        problem,
+      );
+
+const unavailableText = (t: I18n["t"], project: UnavailableProject) =>
+  project.kind === "newer"
+    ? t("projects.projectNewer", project)
+    : t(
+        project.kind === "failed"
+          ? "projects.projectFailed"
+          : "projects.projectDamaged",
+        project,
+      );
+
+function UnavailableProjects({
+  list,
+  busy,
+  remove,
+}: {
+  list: UnavailableProject[];
+  busy: boolean;
+  remove: (project: Project) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Card
+      title={t("projects.unavailableTitle")}
+      actions={
+        <Text variant="label" muted>
+          {t("projects.count", { count: list.length })}
+        </Text>
+      }
+    >
+      <Text as="p" muted>
+        {t("projects.unavailableHint")}
+      </Text>
+      <List className="project-list">
+        {list.map((project) => (
+          <ListItem
+            key={project.id}
+            title={
+              <>
+                <strong>{project.name ?? t("projects.unnamed")}</strong>{" "}
+                <Chip size="sm" tone={project.kind === "newer" ? "warn" : "ng"}>
+                  {t(problemLabels[project.kind])}
+                </Chip>
+              </>
+            }
+            description={
+              <>
+                {unavailableText(t, project)}
+                <br />
+                <Text variant="data" muted>
+                  {project.id}
+                </Text>
+              </>
+            }
+            leading={<FolderX className="qs-ic" />}
+            trailing={
+              <IconButton
+                size="sm"
+                title={t("projects.delete")}
+                aria-label={t("projects.deleteProject", {
+                  name: project.name ?? t("projects.unnamed"),
+                })}
+                disabled={busy}
+                onClick={() =>
+                  remove({
+                    id: project.id,
+                    name: project.name ?? t("projects.unnamed"),
+                    description: "",
+                  })
+                }
+              >
+                <Trash2 className="qs-ic" />
+              </IconButton>
+            }
+          />
+        ))}
+      </List>
+    </Card>
+  );
+}
+
 type Edit =
-  { kind: "create" } | { kind: "rename" | "copy" | "delete"; project: Project };
+  | { kind: "create" }
+  | {
+      kind: "rename" | "copy" | "delete";
+      project: Project;
+      unopenable?: boolean;
+    };
 
 function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
   const { changeProjects, projectBusy, active } = useApp();
@@ -133,7 +242,12 @@ function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
       <form id={formId} className="form-stack" onSubmit={submit}>
         {edit.kind === "delete" ? (
           <Text as="p">
-            {t("projectDialog.deletePrompt", { name: edit.project.name })}
+            {t(
+              edit.unopenable
+                ? "projectDialog.deleteUnopenablePrompt"
+                : "projectDialog.deletePrompt",
+              { name: edit.project.name },
+            )}
           </Text>
         ) : (
           <>
@@ -190,6 +304,7 @@ export function ProjectsPage() {
     order === "recent"
       ? byRecent(projects.value)
       : (projects.value?.projects ?? []);
+  const unavailable = projects.value?.unavailable ?? [];
   return (
     <>
       <PageHeading title={t("projects.title")}>
@@ -254,6 +369,7 @@ export function ProjectsPage() {
             {list.map((project) => {
               const selected = active?.id === project.id;
               const opened = openedAt(projects.value, project.id);
+              const problems = projects.value?.problems?.[project.id] ?? [];
               return (
                 <ListItem
                   key={project.id}
@@ -265,6 +381,14 @@ export function ProjectsPage() {
                         <>
                           {" "}
                           <Chip size="sm">{t("projects.current")}</Chip>
+                        </>
+                      )}
+                      {problems.length > 0 && (
+                        <>
+                          {" "}
+                          <Chip size="sm" tone="warn">
+                            {t("projects.dataIssue")}
+                          </Chip>
                         </>
                       )}
                     </>
@@ -286,6 +410,12 @@ export function ProjectsPage() {
                           ? t("projects.neverOpened")
                           : t("projects.lastOpened", { time: date(opened) })}
                       </Text>
+                      {problems.map((problem) => (
+                        <Fragment key={problem.module}>
+                          <br />
+                          <Text variant="label">{moduleText(t, problem)}</Text>
+                        </Fragment>
+                      ))}
                     </>
                   }
                   leading={<Folder className="qs-ic" />}
@@ -359,6 +489,15 @@ export function ProjectsPage() {
           </List>
         )}
       </Card>
+      {desktop && unavailable.length > 0 && (
+        <UnavailableProjects
+          list={unavailable}
+          busy={busy}
+          remove={(project) =>
+            setEdit({ kind: "delete", project, unopenable: true })
+          }
+        />
+      )}
       {edit && <ProjectDialog edit={edit} close={() => setEdit(null)} />}
     </>
   );

@@ -8,8 +8,11 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 
+mod project;
 #[cfg(test)]
 mod tests;
+
+pub use project::*;
 
 pub type Migration = fn(Value) -> Result<Value, String>;
 
@@ -23,7 +26,7 @@ fn add_module_area(mut document: Value) -> Result<Value, String> {
     Ok(document)
 }
 
-fn migrate(mut value: Value, from: u32, chain: &[Migration]) -> Result<Value, String> {
+pub(crate) fn migrate(mut value: Value, from: u32, chain: &[Migration]) -> Result<Value, String> {
     for (version, step) in (from..).zip(&chain[from as usize - 1..]) {
         value = step(value).map_err(|e| format!("v{version} → v{} 迁移失败：{e}", version + 1))?;
     }
@@ -90,6 +93,23 @@ fn broken(reason: impl ToString) -> Fault {
     Fault::Broken(reason.to_string())
 }
 
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn newer_message(version: u32) -> String {
+    format!("此模块的设置来自更高版本（{version}），当前显示默认值，且不能在本版本修改。")
+}
+
+fn damaged_message(kept: &str) -> String {
+    format!("此模块的设置无法读取，已恢复默认值。原设置文件保留为 {kept}")
+}
+
+const FROZEN: &str = "此模块的设置来自更高版本，不能在本版本修改";
+
 fn check<T: ModuleSettings>(data: Value) -> Result<Value, String> {
     let typed: T = serde_json::from_value(data).map_err(|e| format!("设置内容无效：{e}"))?;
     typed.validate()?;
@@ -108,6 +128,15 @@ struct Registered {
 }
 
 impl Registered {
+    fn of<T: ModuleSettings>() -> Self {
+        Self {
+            name: T::NAME,
+            migrations: T::MIGRATIONS,
+            check: check::<T>,
+            default: default_value::<T>,
+        }
+    }
+
     fn version(&self) -> u32 {
         self.migrations.len() as u32 + 1
     }
@@ -146,6 +175,41 @@ impl Registered {
     }
 }
 
+#[derive(Default)]
+struct Loaded {
+    migrated: bool,
+    damaged: Vec<(&'static str, String)>,
+    newer: Vec<(&'static str, u32)>,
+}
+
+fn load_area<'a>(
+    modules: impl IntoIterator<Item = &'a Registered>,
+    area: &mut Map<String, Value>,
+) -> Loaded {
+    let mut loaded = Loaded::default();
+    for module in modules {
+        let Some(raw) = area.get(module.name) else {
+            continue;
+        };
+        match module.load(raw) {
+            Ok(None) => {}
+            Ok(Some(entry)) => {
+                area.insert(module.name.into(), entry);
+                loaded.migrated = true;
+            }
+            Err(Fault::Newer(version)) => {
+                tracing::warn!(module = module.name, version, "模块设置版本高于本应用");
+                loaded.newer.push((module.name, version));
+            }
+            Err(Fault::Broken(reason)) => {
+                area.remove(module.name);
+                loaded.damaged.push((module.name, reason));
+            }
+        }
+    }
+    loaded
+}
+
 struct Issue {
     message: String,
     frozen: bool,
@@ -172,38 +236,41 @@ pub struct SettingsView {
 pub struct Registry {
     chain: &'static [Migration],
     modules: Vec<Registered>,
+    project_modules: Vec<Registered>,
 }
 impl Default for Registry {
     fn default() -> Self {
         Self {
             chain: MIGRATIONS,
             modules: Vec::new(),
+            project_modules: Vec::new(),
         }
     }
 }
 
+fn check_names(modules: &[Registered]) -> Result<(), String> {
+    for (index, module) in modules.iter().enumerate() {
+        if !valid_name(module.name) || modules[..index].iter().any(|m| m.name == module.name) {
+            return Err(format!("设置模块名无效或重复：{}", module.name));
+        }
+    }
+    Ok(())
+}
+
 impl Registry {
     pub fn module<T: ModuleSettings>(mut self) -> Self {
-        self.modules.push(Registered {
-            name: T::NAME,
-            migrations: T::MIGRATIONS,
-            check: check::<T>,
-            default: default_value::<T>,
-        });
+        self.modules.push(Registered::of::<T>());
+        self
+    }
+
+    pub fn project_module<T: ModuleSettings>(mut self) -> Self {
+        self.project_modules.push(Registered::of::<T>());
         self
     }
 
     pub fn open(self, root: &Path) -> Result<Preferences, String> {
-        for (index, module) in self.modules.iter().enumerate() {
-            let named = !module.name.is_empty()
-                && module
-                    .name
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-            if !named || self.modules[..index].iter().any(|m| m.name == module.name) {
-                return Err(format!("设置模块名无效或重复：{}", module.name));
-            }
-        }
+        check_names(&self.modules)?;
+        check_names(&self.project_modules)?;
         let path = root.join("settings.json");
         let mut state = State {
             document: Document {
@@ -245,6 +312,7 @@ impl Registry {
         Ok(Preferences {
             path,
             modules: self.modules,
+            project_modules: self.project_modules,
             problem,
             current: Mutex::new(state),
         })
@@ -255,59 +323,35 @@ impl Registry {
         root: &Path,
         path: &Path,
         state: &mut State,
-        mut migrated: bool,
+        migrated: bool,
     ) -> Result<(), String> {
-        let mut damaged = Vec::new();
-        for module in &self.modules {
-            let Some(raw) = state.document.modules.get(module.name) else {
-                continue;
-            };
-            match module.load(raw) {
-                Ok(None) => {}
-                Ok(Some(entry)) => {
-                    state.document.modules.insert(module.name.into(), entry);
-                    migrated = true;
-                }
-                Err(Fault::Newer(version)) => {
-                    tracing::warn!(module = module.name, version, "模块设置版本高于本应用");
-                    state.issues.insert(
-                        module.name,
-                        Issue {
-                            message: format!(
-                                "此模块的设置来自更高版本（{version}），当前显示默认值，且不能在本版本修改。"
-                            ),
-                            frozen: true,
-                        },
-                    );
-                }
-                Err(Fault::Broken(reason)) => {
-                    state.document.modules.remove(module.name);
-                    damaged.push((module.name, reason));
-                }
-            }
-        }
-        if !migrated && damaged.is_empty() {
-            return Ok(());
-        }
-        let (backup, name) = sibling(
-            root,
-            if damaged.is_empty() {
-                "backup"
-            } else {
-                "broken"
-            },
-        );
-        fs::copy(path, &backup).map_err(|e| format!("无法备份设置文件：{e}"))?;
-        persist(path, &state.document)?;
-        if migrated {
-            tracing::info!(file=%backup.display(), "设置已迁移，原文件已备份");
-        }
-        for (module, reason) in damaged {
-            tracing::warn!(module, file=%backup.display(), %reason, "模块设置已备份，已恢复默认值");
+        let loaded = load_area(&self.modules, &mut state.document.modules);
+        for (module, version) in loaded.newer {
             state.issues.insert(
                 module,
                 Issue {
-                    message: format!("此模块的设置无法读取，已恢复默认值。原设置文件保留为 {name}"),
+                    message: newer_message(version),
+                    frozen: true,
+                },
+            );
+        }
+        let Some(name) = settle(
+            path,
+            root,
+            &path.with_extension("tmp"),
+            &state.document,
+            migrated || loaded.migrated,
+            !loaded.damaged.is_empty(),
+        )?
+        else {
+            return Ok(());
+        };
+        for (module, reason) in loaded.damaged {
+            tracing::warn!(module, file = name, %reason, "模块设置已备份，已恢复默认值");
+            state.issues.insert(
+                module,
+                Issue {
+                    message: damaged_message(&name),
                     frozen: false,
                 },
             );
@@ -316,7 +360,27 @@ impl Registry {
     }
 }
 
-fn read_document(bytes: &[u8], chain: &[Migration]) -> Result<(Document, bool), Fault> {
+fn settle(
+    path: &Path,
+    backups: &Path,
+    temp: &Path,
+    document: &impl Serialize,
+    migrated: bool,
+    damaged: bool,
+) -> Result<Option<String>, String> {
+    if !migrated && !damaged {
+        return Ok(None);
+    }
+    let (backup, name) = sibling(backups, if damaged { "broken" } else { "backup" });
+    fs::copy(path, &backup).map_err(|e| format!("无法备份设置文件：{e}"))?;
+    persist(path, temp, document)?;
+    if migrated {
+        tracing::info!(file=%backup.display(), "设置已迁移，原文件已备份");
+    }
+    Ok(Some(name))
+}
+
+fn read_versioned(bytes: &[u8], chain: &[Migration]) -> Result<(Value, bool), Fault> {
     let value: Value = serde_json::from_slice(bytes).map_err(broken)?;
     let current = chain.len() as u32 + 1;
     let found = match value.get("schema") {
@@ -331,12 +395,17 @@ fn read_document(bytes: &[u8], chain: &[Migration]) -> Result<(Document, bool), 
         return Err(Fault::Newer(found));
     }
     let value = migrate(value, found, chain).map_err(Fault::Broken)?;
+    Ok((value, found < current))
+}
+
+fn read_document(bytes: &[u8], chain: &[Migration]) -> Result<(Document, bool), Fault> {
+    let (value, migrated) = read_versioned(bytes, chain)?;
     let mut document: Document = serde_json::from_value(value).map_err(broken)?;
     if document.settings.mcp_port == 0 {
         return Err(broken("MCP 端口无效"));
     }
-    document.schema = current;
-    Ok((document, found < current))
+    document.schema = chain.len() as u32 + 1;
+    Ok((document, migrated))
 }
 
 fn sibling(root: &Path, kind: &str) -> (PathBuf, String) {
@@ -344,19 +413,23 @@ fn sibling(root: &Path, kind: &str) -> (PathBuf, String) {
     (root.join(&name), name)
 }
 
-fn persist(path: &Path, document: &Document) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    let mut file = fs::File::create(&tmp).map_err(|e| e.to_string())?;
-    file.write_all(&serde_json::to_vec_pretty(document).map_err(|e| e.to_string())?)
-        .and_then(|_| file.sync_all())
-        .map_err(|e| e.to_string())?;
-    drop(file);
-    fs::rename(tmp, path).map_err(|e| e.to_string())
+fn persist(path: &Path, temp: &Path, document: &impl Serialize) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(document).map_err(|e| e.to_string())?;
+    let written = fs::File::create(temp).and_then(|mut file| {
+        file.write_all(&bytes)?;
+        file.sync_all()
+    });
+    let result = written.and_then(|_| fs::rename(temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result.map_err(|e| e.to_string())
 }
 
 pub struct Preferences {
     path: PathBuf,
     modules: Vec<Registered>,
+    project_modules: Vec<Registered>,
     problem: Option<String>,
     current: Mutex<State>,
 }
@@ -384,7 +457,7 @@ impl Preferences {
         let mut guard = self.write()?;
         let mut next = guard.document.clone();
         change(&mut next.settings);
-        persist(&self.path, &next)?;
+        persist(&self.path, &self.path.with_extension("tmp"), &next)?;
         guard.document = next;
         Ok(guard.document.settings.clone())
     }
@@ -396,14 +469,21 @@ impl Preferences {
             .ok_or_else(|| format!("未注册的设置模块：{name}"))
     }
 
+    fn project_registered(&self, name: &str) -> Result<&Registered, String> {
+        self.project_modules
+            .iter()
+            .find(|m| m.name == name)
+            .ok_or_else(|| format!("未注册的项目设置模块：{name}"))
+    }
+
     fn store(&self, module: &Registered, state: &mut State, value: Value) -> Result<Value, String> {
         if state.issues.get(module.name).is_some_and(|i| i.frozen) {
-            return Err("此模块的设置来自更高版本，不能在本版本修改".into());
+            return Err(FROZEN.into());
         }
         let data = (module.check)(value)?;
         let mut next = state.document.clone();
         next.modules.insert(module.name.into(), module.entry(&data));
-        persist(&self.path, &next)?;
+        persist(&self.path, &self.path.with_extension("tmp"), &next)?;
         state.document = next;
         state.issues.remove(module.name);
         Ok(data)
