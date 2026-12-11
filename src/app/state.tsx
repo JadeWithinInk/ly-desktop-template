@@ -20,7 +20,14 @@ import {
   type Theme,
   projectsChanged,
 } from "../desktop";
-import { isLocale, rememberLanguage, useI18n, type Language } from "../i18n";
+import {
+  isLocale,
+  loadLocale,
+  localeOf,
+  rememberLanguage,
+  useI18n,
+  type Language,
+} from "../i18n";
 
 const olderProjects = (next: Projects, current: Projects) =>
   next.revision < current.revision;
@@ -128,6 +135,7 @@ function useDesktopState(onLanguage: (language: Language) => void) {
     onLanguage(language);
   }, [savedLanguage, language, onLanguage]);
   async function setLanguage(next: Language) {
+    await loadLocale(localeOf(next)).catch(() => {});
     settings.accept(
       desktop
         ? await call("set_language", { language: next })

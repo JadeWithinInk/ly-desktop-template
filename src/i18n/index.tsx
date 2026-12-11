@@ -6,6 +6,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useReducer,
   type ReactNode,
 } from "react";
 import {
@@ -23,15 +24,18 @@ import {
   type Text,
 } from "./core";
 import {
+  isLoaded,
+  loadLocale as loadBundle,
   locales as registered,
   messages,
+  registeredLocales,
   sourceLocale,
   type Dictionary,
   type Key,
   type Locale,
   type Messages,
 } from "./locales";
-import { backendMessages } from "./backend";
+import { sourceBackend } from "./backend";
 
 export { defineMessages, isText, plural, type Translation } from "./core";
 export {
@@ -68,7 +72,29 @@ function warnMissing(key: string, locale: string) {
   console.warn(`[i18n] ${locale} 缺少 ${key}，回退到 ${sourceLocale}`);
 }
 
-const backendFallback = backendMessages[sourceLocale];
+const backends: Record<string, BackendMessages> = {
+  [sourceLocale]: sourceBackend,
+};
+
+/** 加载一种语言的前端与 Rust 消息表；未注册的语言直接返回。 */
+export function loadLocale(locale: string) {
+  return loadBundle(locale, (id, bundle) => {
+    registered[id] = bundle.messages;
+    backends[id] = bundle.backend;
+  });
+}
+
+const systemLanguages = () =>
+  typeof navigator === "undefined" ? [] : navigator.languages;
+
+/** 界面语言设置实际对应的语言：`system` 按系统语言匹配，不支持时为简体中文。 */
+export function localeOf(language: string) {
+  return resolveLocale(
+    registeredLocales(),
+    language === "system" ? systemLanguages() : [language],
+    sourceLocale,
+  );
+}
 
 export function createI18n(
   locale: string,
@@ -82,10 +108,8 @@ export function createI18n(
   };
   const backend = {
     locale,
-    messages:
-      (backendMessages as Record<string, BackendMessages>)[locale] ??
-      backendFallback,
-    fallback: { locale: sourceLocale, messages: backendFallback },
+    messages: backends[locale] ?? sourceBackend,
+    fallback: { locale: sourceLocale, messages: sourceBackend },
     onMissing: warnMissing,
   };
   const parts = (key: string, params?: Params) =>
@@ -118,7 +142,8 @@ export function createI18n(
   };
   return {
     locale,
-    locales: Object.keys(available),
+    locales:
+      available === registered ? registeredLocales() : Object.keys(available),
     t: t as I18n["t"],
     rich: ((key: string, params?: Params) =>
       createElement(
@@ -158,7 +183,8 @@ const storageKey = "ly-desktop:language";
 /** 界面语言设置：`system` 或已注册的语言。 */
 export type Language = "system" | Locale;
 
-export const isLocale = (value: string): value is Locale => value in registered;
+export const isLocale = (value: string): value is Locale =>
+  registeredLocales().includes(value);
 
 /** 上次使用的界面语言，在设置读取完成前使用，避免启动时先显示另一种语言。 */
 export function rememberedLanguage(): Language {
@@ -180,26 +206,41 @@ export function rememberLanguage(language: string) {
 
 export function I18nProvider({
   locale,
-  locales = registered,
+  locales,
   children,
 }: {
   locale?: string;
   locales?: Record<string, Dictionary>;
   children: ReactNode;
 }) {
-  const preferred = locale
-    ? [locale]
-    : typeof navigator === "undefined"
-      ? []
-      : navigator.languages;
-  const current = resolveLocale(Object.keys(locales), preferred, sourceLocale);
-  const value = useMemo(() => createI18n(current, locales), [current, locales]);
+  const current = resolveLocale(
+    locales ? Object.keys(locales) : registeredLocales(),
+    locale ? [locale] : systemLanguages(),
+    sourceLocale,
+  );
+  const [, loaded] = useReducer((n: number) => n + 1, 0);
+  const shown = locales || isLoaded(current) ? current : sourceLocale;
+  useEffect(() => {
+    if (shown === current) return;
+    let live = true;
+    loadLocale(current).then(
+      () => live && loaded(),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [current, shown]);
+  const value = useMemo(
+    () => createI18n(shown, locales ?? registered),
+    [shown, locales],
+  );
   useLayoutEffect(() => {
     active = value;
   }, [value]);
   useEffect(() => {
-    document.documentElement.lang = current;
-  }, [current]);
+    document.documentElement.lang = shown;
+  }, [shown]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

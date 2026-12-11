@@ -7,13 +7,19 @@ import { resolveLocale } from "../src/i18n/core";
 import {
   I18nProvider,
   createI18n,
+  loadLocale,
   sourceLocale,
   useI18n,
   type Dictionary,
   type I18n,
   type Messages,
 } from "../src/i18n";
-import { locales, messages } from "../src/i18n/locales";
+import {
+  isLoaded,
+  locales,
+  messages,
+  registeredLocales,
+} from "../src/i18n/locales";
 import { ErrorBoundary } from "../src/layout/ErrorBoundary";
 import { Failure } from "../src/app/common";
 
@@ -92,12 +98,24 @@ function Screen() {
   );
 }
 
+test("英文按需加载：加载完成前显示简体中文，完成后切换为英文", async () => {
+  expect(isLoaded("en-US")).toBe(false);
+  render(
+    <I18nProvider locale="en-US">
+      <Probe />
+    </I18nProvider>,
+  );
+  expect(screen.getByText("locale:zh-CN")).toBeVisible();
+  expect(await screen.findByText("locale:en-US")).toBeVisible();
+  expect(isLoaded("en-US")).toBe(true);
+});
+
 test("注册简体中文与英文，系统偏好不受支持的语言时选用中文", () => {
-  expect(Object.keys(locales)).toEqual([sourceLocale, "en-US"]);
+  expect(registeredLocales()).toEqual([sourceLocale, "en-US"]);
   expect(
-    resolveLocale(Object.keys(locales), ["de-DE", "fr"], sourceLocale),
+    resolveLocale(registeredLocales(), ["de-DE", "fr"], sourceLocale),
   ).toBe("zh-CN");
-  expect(resolveLocale(Object.keys(locales), ["en-GB"], sourceLocale)).toBe(
+  expect(resolveLocale(registeredLocales(), ["en-GB"], sourceLocale)).toBe(
     "en-US",
   );
   vi.spyOn(navigator, "languages", "get").mockReturnValue(["de-DE"]);
@@ -113,7 +131,8 @@ test("注册简体中文与英文，系统偏好不受支持的语言时选用�
   expect(screen.getByText("5.0 MB")).toBeVisible();
 });
 
-test("英文的复数、日期与数字按英文格式化", () => {
+test("英文的复数、日期与数字按英文格式化", async () => {
+  await loadLocale("en-US");
   render(
     <I18nProvider locale="en-US">
       <Probe />
@@ -127,7 +146,8 @@ test("英文的复数、日期与数字按英文格式化", () => {
   expect(screen.getByText("5.0 MB")).toBeVisible();
 });
 
-test("Rust 返回的文案按当前语言取词，参数可嵌套，原文与未知键原样显示", () => {
+test("Rust 返回的文案按当前语言取词，参数可嵌套，原文与未知键原样显示", async () => {
+  await loadLocale("en-US");
   const nested = {
     key: "tasks.projectGone",
     params: { error: { key: "tasks.notFound" } },
@@ -177,7 +197,8 @@ test("注册假的第二语言后切换：文案、复数与格式化随之变�
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("about.title"));
 });
 
-test("应用按系统偏好选用已注册的语言，未注册时回到中文", () => {
+test("应用按系统偏好选用已注册的语言，未注册时回到中文", async () => {
+  await loadLocale("en-US");
   const languages = vi.spyOn(navigator, "languages", "get");
   languages.mockReturnValue(["de-AT", "en"]);
   locales["de-DE"] = fakeGerman();

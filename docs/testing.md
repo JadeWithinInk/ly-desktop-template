@@ -20,7 +20,7 @@ CI 在每个 PR 上依次运行上面全部检查，冒烟测试放在最后，�
 | 字段 | 含义 | 模板取值 | 当前（参考） |
 | --- | --- | --- | --- |
 | `entryKB` | 入口脚本 `index-*.js`：应用壳、框架状态、文案、项目页 | 100 | 约 35 |
-| `initialKB` | 首屏脚本合计：入口加上 `react`、`vendor` 等静态依赖 | 700 | 约 630 |
+| `initialKB` | 首屏脚本合计：入口加上 `react`、`vendor` 等静态依赖 | 700 | 约 650 |
 | `chunkKB` | 任意单个 chunk，与 Vite 的体积警告阈值一致 | 500 | 最大约 312（`react`） |
 
 超出任一预算时命令失败。CI 在 `pnpm build` 之后运行它。
@@ -30,6 +30,7 @@ CI 在每个 PR 上依次运行上面全部检查，冒烟测试放在最后，�
 - `react`：react、react-dom、react-router 与 scheduler。
 - `vendor`：其余首屏用到的第三方依赖（青钢及其 Radix、日期选择器依赖，`@tauri-apps/api`，侧栏图标），带 `$initial` 标签，只收首屏静态导入链上的模块。只被某个按需页面用到的依赖留在该页面的 chunk 中，不会被拉进首屏。
 - 各页面：框架的设置、关于、授权页与产品页面经 `load` 按需加载，见[页面注册](product.md#页面注册)。
+- 语言包：简体中文以外的消息表（如 `en-US`）按需加载，见[添加一种语言](i18n.md#添加一种语言)。
 
 超出预算时先看 `pnpm check:bundle` 的列表：新依赖若只在某个页面使用，确认它没有被首屏文件静态导入；确需放进首屏的，在同一 PR 中调高 `bundleBudget` 并写明原因。不要只调高 Vite 的 `chunkSizeWarningLimit`。
 
