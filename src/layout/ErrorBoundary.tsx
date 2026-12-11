@@ -1,15 +1,17 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button, Card, EmptyState } from "qing-steel";
 import { reportError } from "../app/errors";
+import { PageLoadError } from "../app/lazy";
 import { useI18n } from "../i18n";
 
 function RenderFailure({ error, retry }: { error: Error; retry: () => void }) {
   const { t } = useI18n();
+  const loading = error instanceof PageLoadError;
   return (
     <Card role="alert">
       <EmptyState
-        title={t("shell.pageError")}
-        description={error.message}
+        title={t(loading ? "shell.pageLoadFailed" : "shell.pageError")}
+        description={loading ? t("shell.pageLoadFailedHint") : error.message}
         action={<Button onClick={retry}>{t("common.retry")}</Button>}
       />
     </Card>
@@ -31,7 +33,11 @@ export class ErrorBoundary extends Component<
     return this.state.error ? (
       <RenderFailure
         error={this.state.error}
-        retry={() => this.setState({ error: null })}
+        retry={() => {
+          if (this.state.error instanceof PageLoadError)
+            this.state.error.reset();
+          this.setState({ error: null });
+        }}
       />
     ) : (
       this.props.children

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Alert, Text } from "qing-steel";
 import {
   createHashRouter,
@@ -24,9 +24,32 @@ import { Frame } from "../layout/Frame";
 import { ErrorBoundary } from "../layout/ErrorBoundary";
 import { TaskCenter } from "../layout/TaskCenter";
 import { ProjectsPage } from "../pages/ProjectsPage";
-import { SettingsPage } from "../pages/SettingsPage";
-import { LicensePage } from "../pages/LicensePage";
-import { AboutPage } from "../pages/AboutPage";
+import {
+  lazyPage,
+  PageFallback,
+  prefetchWhenIdle,
+  type LazyPage,
+} from "./lazy";
+
+const SettingsPage = lazyPage(() =>
+  import("../pages/SettingsPage").then((m) => m.SettingsPage),
+);
+const LicensePage = lazyPage(() =>
+  import("../pages/LicensePage").then((m) => m.LicensePage),
+);
+const AboutPage = lazyPage(() =>
+  import("../pages/AboutPage").then((m) => m.AboutPage),
+);
+const productPages = modules.map((module) => ({
+  path: module.path,
+  Page: module.load ? lazyPage(module.load) : module.page,
+}));
+const prefetched = [
+  ...productPages.map(({ Page }) => Page),
+  SettingsPage,
+  AboutPage,
+  LicensePage,
+].filter((page): page is LazyPage => "preload" in page);
 
 function Home() {
   const { projects, active } = useApp();
@@ -103,6 +126,7 @@ function Messages() {
 function Shell() {
   const location = useLocation();
   const contentRef = useRef<HTMLElement>(null);
+  useEffect(() => prefetchWhenIdle(prefetched), []);
   return (
     <Frame>
       <LeavePageGuard />
@@ -116,17 +140,19 @@ function Shell() {
             <CrashPrompt />
             <RecoveryNotice />
             <ErrorBoundary key={location.pathname}>
-              <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/projects" element={<ProjectsPage />} />
-                {modules.map(({ path, page: Page }) => (
-                  <Route key={path} path={path} element={<Page />} />
-                ))}
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/license" element={<LicensePage />} />
-                <Route path="/about" element={<AboutPage />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
+              <Suspense fallback={<PageFallback />}>
+                <Routes>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/projects" element={<ProjectsPage />} />
+                  {productPages.map(({ path, Page }) => (
+                    <Route key={path} path={path} element={<Page />} />
+                  ))}
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/license" element={<LicensePage />} />
+                  <Route path="/about" element={<AboutPage />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </Suspense>
             </ErrorBoundary>
           </div>
         </main>

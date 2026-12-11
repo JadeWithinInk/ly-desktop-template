@@ -19,6 +19,7 @@
     "check:commands": "node scripts/check-commands.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:deps": "node scripts/check-deps.mjs",
+    "check:bundle": "node scripts/check-bundle.mjs",
     "audit:npm": "node scripts/audit-npm.mjs",
     "audit:rust": "cargo deny --manifest-path src-tauri/Cargo.toml --locked check",
     "test": "vitest run",
@@ -29,6 +30,11 @@
     "changelog": "node scripts/release.mjs changelog",
     "sync-template": "node scripts/sync-template.mjs",
     "tauri": "tauri"
+  },
+  "bundleBudget": {
+    "entryKB": 100,
+    "initialKB": 700,
+    "chunkKB": 500
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
