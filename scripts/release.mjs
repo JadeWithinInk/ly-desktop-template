@@ -1,6 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { createHash, createPublicKey, verify } from "node:crypto";
 import {
+  appendFileSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -11,6 +10,31 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import {
+  buildManifest,
+  changelogSection,
+  checkManifest,
+  collectChanges,
+  fail,
+  fetchPullTitles,
+  githubEndpoints,
+  gitRunner,
+  groupChanges,
+  parseGroups,
+  parsePublicKey,
+  parseVersion,
+  pickChannel,
+  previousTag,
+  refExists,
+  rehearsalConfig,
+  releaseNotes,
+  renderGroups,
+  rollbackManifest,
+  tagMessage,
+  updateChangelog,
+  updaterConfig,
+  verifySignature,
+} from "./lib/release.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { values, positionals } = parseArgs({
@@ -19,123 +43,52 @@ const { values, positionals } = parseArgs({
     tag: { type: "string" },
     repo: { type: "string" },
     output: { type: "string" },
+    manifest: { type: "string" },
+    current: { type: "string" },
+    from: { type: "string" },
+    notes: { type: "string" },
+    "public-key-file": { type: "string" },
+    github: { type: "boolean" },
     help: { type: "boolean" },
   },
 });
 const usage = [
   "node scripts/release.mjs preflight [--tag <tag>] [--repo <owner/repo>]",
+  "node scripts/release.mjs rehearse --public-key-file <公钥文件> [--repo <owner/repo>]",
   "node scripts/release.mjs config --output <文件>",
-  "node scripts/release.mjs manifest --tag <tag> --output <目录> [--repo <owner/repo>]",
+  "node scripts/release.mjs manifest --tag <tag> --output <目录> [--repo <owner/repo>] [--github]",
+  "node scripts/release.mjs channel --manifest <latest.json> --output <beta.json> [--current <文件或地址>]",
+  "node scripts/release.mjs rollback --manifest <好版本的 latest.json> --from <坏版本,…> --output <文件> [--notes <说明>]",
+  "node scripts/release.mjs changelog <版本号> [--github] [--repo <owner/repo>]",
 ].join("\n");
-const guide = "见 docs/releasing.md。";
-const fail = (message) => {
-  throw new Error(message);
-};
 const read = (relative) => readFileSync(path.join(root, relative), "utf8");
-const repository = () =>
-  values.repo ||
-  process.env.GITHUB_REPOSITORY ||
-  fail("请用 --repo 指定 GitHub 仓库（owner/repo）。");
+const git = gitRunner(root);
+const config = () => updaterConfig(read("src-tauri/updater.json"));
+const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+const writeJson = (file, value) => {
+  mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  writeFileSync(file, JSON.stringify(value, null, 2) + "\n");
+};
+const output = (name, value) => {
+  if (process.env.GITHUB_OUTPUT)
+    appendFileSync(process.env.GITHUB_OUTPUT, name + "=" + value + "\n");
+};
 
-function minisign(base64, what) {
-  const lines = Buffer.from(base64.trim(), "base64")
-    .toString("utf8")
-    .split(/\r?\n/);
-  if (!lines[0]?.startsWith("untrusted comment:")) fail(what + "格式无效。");
-  return lines;
-}
-
-function parsePublicKey(base64, source) {
-  const raw = Buffer.from(minisign(base64, source + " ")[1] ?? "", "base64");
-  if (raw.length !== 42 || raw.subarray(0, 2).toString() !== "Ed")
-    fail(source + " 不是 Tauri 更新公钥，应填写 .pub 文件的完整内容。" + guide);
-  const id = Buffer.from(raw.subarray(2, 10));
-  return {
-    id,
-    label: Buffer.from(id).reverse().toString("hex").toUpperCase(),
-    key: createPublicKey({
-      key: {
-        kty: "OKP",
-        crv: "Ed25519",
-        x: raw.subarray(10).toString("base64url"),
-      },
-      format: "jwk",
-    }),
-  };
-}
-
-function updaterConfig() {
-  const config = JSON.parse(read("src-tauri/updater.json"));
-  if (config.enabled !== true)
-    fail(
-      "src-tauri/updater.json 未启用在线更新，发出的版本将无法自动更新。" +
-        guide,
-    );
-  let endpoint;
+function repository(required = true) {
+  if (values.repo) return values.repo;
+  if (process.env.GITHUB_REPOSITORY) return process.env.GITHUB_REPOSITORY;
   try {
-    endpoint = new URL(config.endpoint);
+    const url = git("remote", "get-url", "origin").trim();
+    const match = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/.exec(url);
+    if (match) return match[1];
   } catch {
-    fail("src-tauri/updater.json 的 endpoint 不是有效地址。" + guide);
+    // 没有 origin 时按调用方要求处理
   }
-  if (endpoint.protocol !== "https:")
-    fail("src-tauri/updater.json 的 endpoint 必须使用 HTTPS。");
-  if (typeof config.publicKey !== "string" || !config.publicKey.trim())
-    fail("src-tauri/updater.json 的 publicKey 为空。" + guide);
-  return {
-    endpoint: config.endpoint,
-    publicKey: config.publicKey.trim(),
-    key: parsePublicKey(
-      config.publicKey,
-      "src-tauri/updater.json 的 publicKey",
-    ),
-  };
+  return required ? fail("请用 --repo 指定 GitHub 仓库（owner/repo）。") : null;
 }
 
-function verifySignature(file, signature, publicKey) {
-  const [, sigLine, trustedLine, globalLine] = minisign(signature, "更新签名");
-  const sig = Buffer.from(sigLine ?? "", "base64"),
-    global = Buffer.from(globalLine ?? "", "base64");
-  const prefix = "trusted comment: ";
-  if (
-    sig.length !== 74 ||
-    global.length !== 64 ||
-    !trustedLine?.startsWith(prefix)
-  )
-    fail("更新签名格式无效：" + file);
-  if (!sig.subarray(2, 10).equals(publicKey.id)) {
-    const id = Buffer.from(sig.subarray(2, 10))
-      .reverse()
-      .toString("hex")
-      .toUpperCase();
-    fail(
-      "更新签名使用的私钥（" +
-        id +
-        "）与校验公钥（" +
-        publicKey.label +
-        "）不是同一对，已安装的版本会拒绝这个更新包。",
-    );
-  }
-  const algorithm = sig.subarray(0, 2).toString();
-  const data = readFileSync(file);
-  const message =
-    algorithm === "ED"
-      ? createHash("blake2b512").update(data).digest()
-      : algorithm === "Ed"
-        ? data
-        : fail("不支持的更新签名算法：" + algorithm);
-  if (!verify(null, message, publicKey.key, sig.subarray(10)))
-    fail("安装包内容与更新签名不符：" + file);
-  const trusted = trustedLine.slice(prefix.length);
-  if (
-    !verify(
-      null,
-      Buffer.concat([sig.subarray(10), Buffer.from(trusted)]),
-      publicKey.key,
-      global,
-    )
-  )
-    fail("更新签名的可信注释校验失败：" + file);
-  return trusted;
+function appVersion() {
+  return JSON.parse(read("src-tauri/tauri.conf.json"));
 }
 
 function cargoName() {
@@ -148,49 +101,87 @@ function cargoName() {
   );
 }
 
-function tagMessage(tag) {
-  const git = (format) =>
-    execFileSync(
-      "git",
-      ["for-each-ref", "--format=" + format, "refs/tags/" + tag],
-      { cwd: root, encoding: "utf8", windowsHide: true },
-    ).trim();
-  try {
-    return git("%(objecttype)") === "tag"
-      ? git("%(contents:subject)%0a%0a%(contents:body)")
-      : "";
-  } catch {
-    return "";
+async function changes(version, to) {
+  const from = previousTag(git, version, to);
+  const entries = collectChanges(git, from, to);
+  if (values.github) {
+    const repo = repository();
+    try {
+      const titles = await fetchPullTitles(
+        repo,
+        entries.filter((e) => e.pr).map((e) => e.pr),
+        {
+          token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN,
+          fetch: globalThis.fetch,
+        },
+      );
+      for (const entry of entries)
+        if (titles.has(entry.pr)) entry.title = titles.get(entry.pr);
+    } catch (error) {
+      console.log(
+        "::warning title=更新日志::无法从 GitHub 读取 PR 标题，改用 git 历史：" +
+          error.message,
+      );
+    }
   }
+  console.log(
+    "更新日志范围：" +
+      (from ?? "仓库起点") +
+      " → " +
+      to +
+      "，" +
+      entries.length +
+      " 项",
+  );
+  return { from, groups: groupChanges(entries) };
 }
 
 function preflight() {
-  const { version } = JSON.parse(read("src-tauri/tauri.conf.json"));
+  const { version, bundle } = appVersion();
   if (values.tag !== undefined && values.tag !== "v" + version)
     fail("tag " + values.tag + " 须为 v" + version + "。");
   if (!process.env.TAURI_SIGNING_PRIVATE_KEY?.trim())
     fail(
-      "未配置仓库 secret TAURI_SIGNING_PRIVATE_KEY，无法为更新包签名，已停止发版。" +
-        guide,
+      "未配置仓库 secret TAURI_SIGNING_PRIVATE_KEY，无法为更新包签名，已停止发版。见 docs/releasing.md。",
     );
-  const { endpoint, key } = updaterConfig();
-  console.log("更新源：" + endpoint);
+  const { endpoints, key } = config();
+  console.log("正式通道：" + endpoints.stable);
+  console.log("测试通道：" + (endpoints.beta ?? "未配置"));
   console.log("更新公钥：" + key.label);
-  const repo = values.repo || process.env.GITHUB_REPOSITORY;
-  const expected =
-    repo &&
-    "https://github.com/" + repo + "/releases/latest/download/latest.json";
-  if (expected && endpoint !== expected)
+  const repo = repository(false);
+  if (repo) {
+    const expected = githubEndpoints(repo);
+    for (const channel of ["stable", "beta"])
+      if (endpoints[channel] && endpoints[channel] !== expected[channel])
+        console.log(
+          "::warning title=更新源::updater.json 的 endpoints." +
+            channel +
+            " 不是本仓库 Release 上的清单（" +
+            expected[channel] +
+            "），请确认已另行托管清单。",
+        );
+  }
+  if (bundle?.windows?.allowDowngrades === false)
     console.log(
-      "::warning title=更新源::updater.json 的 endpoint 不是本仓库 Release 的 latest.json（" +
-        expected +
-        "），请确认已另行托管清单。",
+      "::warning title=回退::tauri.conf.json 设置了 bundle.windows.allowDowngrades = false，回退清单将无法安装更低版本。",
     );
 }
 
-function config() {
-  const output = values.output || fail(usage);
-  const { publicKey } = updaterConfig();
+function rehearse() {
+  const file = values["public-key-file"] || fail(usage);
+  const updater = rehearsalConfig(readFileSync(file, "utf8"), repository());
+  const { label } = parsePublicKey(updater.publicKey, file);
+  writeJson(path.join(root, "src-tauri/updater.json"), updater);
+  console.log(
+    "演练：已用临时公钥 " +
+      label +
+      " 启用 src-tauri/updater.json（仅限本次构建，不要提交）。",
+  );
+}
+
+function buildConfig() {
+  const file = values.output || fail(usage);
+  const { publicKey } = config();
   const override = {
     bundle: { createUpdaterArtifacts: true },
     plugins: { updater: { pubkey: publicKey } },
@@ -206,20 +197,18 @@ function config() {
       tsp: true,
     };
   }
-  writeFileSync(output, JSON.stringify(override, null, 2) + "\n");
+  writeJson(file, override);
   console.log(
     "构建配置：" +
-      output +
+      file +
       (thumbprint ? "（Authenticode " + thumbprint + "）" : "（未签名）"),
   );
 }
 
-function manifest() {
+async function manifest() {
   const tag = values.tag || fail(usage),
-    output = values.output || fail(usage);
-  const { productName, version } = JSON.parse(
-    read("src-tauri/tauri.conf.json"),
-  );
+    dir = values.output || fail(usage);
+  const { productName, version } = appVersion();
   if (tag !== "v" + version)
     fail("tag " + tag + " 与应用版本 " + version + " 不一致。");
   const bundle = path.join(root, "src-tauri/target/release/bundle/nsis");
@@ -239,7 +228,7 @@ function manifest() {
     );
   const signature = readFileSync(installer + ".sig", "utf8").trim();
   const previous = process.env.UPDATER_PREVIOUS_PUBLIC_KEY?.trim();
-  const current = updaterConfig().key;
+  const current = config().key;
   const key = previous
     ? parsePublicKey(previous, "UPDATER_PREVIOUS_PUBLIC_KEY")
     : current;
@@ -251,50 +240,153 @@ function manifest() {
         current.label +
         "。",
     );
-  const trusted = verifySignature(installer, signature, key);
+  const trusted = verifySignature(
+    readFileSync(installer),
+    signature,
+    key,
+    installer,
+  );
   const signed = /(?:^|\t)version:([^\t]*)/.exec(trusted)?.[1];
   if (signed !== undefined && signed !== version)
     fail(
       "更新签名绑定的版本 " + signed + " 与应用版本 " + version + " 不一致。",
     );
 
+  const repo = repository();
   const asset = cargoName() + "_" + version + "_x64-setup.exe";
   const url =
     "https://github.com/" +
-    repository() +
+    repo +
     "/releases/download/" +
     encodeURIComponent(tag) +
     "/" +
     asset;
-  const notes =
-    process.env.RELEASE_NOTES?.trim() ||
-    tagMessage(tag) ||
-    productName + " " + version;
-  const latest = {
+  const to = refExists(git, "refs/tags/" + tag) ? "refs/tags/" + tag : "HEAD";
+  const summary = process.env.RELEASE_NOTES?.trim() || tagMessage(git, tag);
+  const curated = changelogSection(
+    existsSync(path.join(root, "CHANGELOG.md")) ? read("CHANGELOG.md") : "",
     version,
-    notes,
-    pub_date: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-    platforms: { "windows-x86_64": { signature, url } },
-  };
-  mkdirSync(output, { recursive: true });
-  copyFileSync(installer, path.join(output, asset));
-  writeFileSync(path.join(output, asset + ".sig"), signature);
-  writeFileSync(
-    path.join(output, "latest.json"),
-    JSON.stringify(latest, null, 2) + "\n",
   );
-  writeFileSync(path.join(output, "notes.md"), notes + "\n");
+  const { from, groups } = await changes(version, to);
+  if (curated) console.log("使用 CHANGELOG.md 中 " + version + " 一节的内容。");
+  const notes = releaseNotes({
+    summary,
+    groups: curated ? parseGroups(curated) : groups,
+    repo,
+    from,
+    tag,
+    fallback: productName + " " + version,
+  });
+  const latest = buildManifest({
+    version,
+    notes: notes.app,
+    signature,
+    url,
+    pubDate: new Date(),
+  });
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(installer, path.join(dir, asset));
+  writeFileSync(path.join(dir, asset + ".sig"), signature);
+  writeJson(path.join(dir, "latest.json"), latest);
+  writeFileSync(path.join(dir, "notes.md"), notes.body);
   console.log("安装包：" + asset);
   console.log("签名：" + trusted);
   console.log("下载地址：" + url);
+  console.log("应用内说明：\n" + notes.app);
+}
+
+async function loadCurrent(source) {
+  if (!/^https:\/\//.test(source))
+    return existsSync(source) ? readJson(source) : null;
+  const response = await fetch(source, { redirect: "follow" });
+  if (response.status === 404) return null;
+  if (!response.ok)
+    fail("读取测试通道现有清单失败：HTTP " + response.status + " " + source);
+  return response.json();
+}
+
+async function channel() {
+  const next = readJson(values.manifest || fail(usage));
+  const file = values.output || fail(usage);
+  const source = values.current ?? config().endpoints.beta;
+  if (!source) {
+    console.log("updater.json 未配置测试通道，跳过。");
+    output("changed", "false");
+    return;
+  }
+  const current = await loadCurrent(source);
+  const { manifest: picked, changed } = pickChannel(current, next);
+  writeJson(file, picked);
+  output("changed", String(changed));
+  console.log(
+    changed
+      ? "测试通道更新为 " +
+          picked.version +
+          (current ? "（原为 " + current.version + "）" : "")
+      : "测试通道保持 " + picked.version + "，不低于 " + next.version + "。",
+  );
+}
+
+function rollback() {
+  const good = checkManifest(
+    readJson(values.manifest || fail(usage)),
+    values.manifest,
+  );
+  const result = rollbackManifest(
+    good,
+    (values.from || fail(usage)).split(","),
+    values.notes,
+  );
+  writeJson(values.output || fail(usage), result);
+  console.log(
+    "回退清单：" +
+      result.rollback_from.join("、") +
+      " → " +
+      result.version +
+      "，写入 " +
+      values.output,
+  );
+}
+
+async function changelog() {
+  const version = positionals[1] || fail(usage);
+  if (!parseVersion(version))
+    fail("版本号须为语义化版本，不带 v 前缀：" + version);
+  const { groups } = await changes(version, "HEAD");
+  const file = path.join(root, "CHANGELOG.md");
+  const before = existsSync(file) ? readFileSync(file, "utf8") : "";
+  writeFileSync(
+    file,
+    updateChangelog(
+      before,
+      version,
+      new Date().toISOString().slice(0, 10),
+      renderGroups(groups),
+    ),
+  );
+  console.log(
+    "已写入 CHANGELOG.md 的 " +
+      version +
+      " 一节，请核对后随版本号修改一起提交。",
+  );
 }
 
 try {
-  const commands = { preflight, config, manifest };
+  const commands = {
+    preflight,
+    rehearse,
+    config: buildConfig,
+    manifest,
+    channel,
+    rollback,
+    changelog,
+  };
+  const name = positionals[0];
+  const arity = name === "changelog" ? 2 : 1;
   if (values.help) console.log(usage);
-  else if (positionals.length !== 1 || !Object.hasOwn(commands, positionals[0]))
+  else if (positionals.length !== arity || !Object.hasOwn(commands, name))
     fail(usage);
-  else commands[positionals[0]]();
+  else await commands[name]();
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

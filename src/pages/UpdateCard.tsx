@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Button, Card, Dialog, Progress, Stack, Text } from "qing-steel";
+import {
+  Button,
+  Card,
+  Dialog,
+  Progress,
+  SegmentedControl,
+  Stack,
+  Text,
+} from "qing-steel";
 import { Failure } from "../app/common";
 import { useApp } from "../app/state";
 import { useUnsaved } from "../app/unsaved";
@@ -9,6 +17,7 @@ import {
   desktop,
   errorText,
   updateProgressChanged,
+  type UpdateChannel,
   type UpdateProgress,
 } from "../desktop";
 import { useI18n } from "../i18n";
@@ -83,6 +92,60 @@ function InstallProgress({ progress }: { progress?: UpdateProgress }) {
   return null;
 }
 
+const channelOptions = [
+  { value: "stable", label: "update.channelStable" },
+  { value: "beta", label: "update.channelBeta" },
+] as const;
+
+function ChannelPicker({ disabled }: { disabled: boolean }) {
+  const { update, settings } = useApp();
+  const { t } = useI18n();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const selected = settings.value?.updateChannel ?? "stable";
+  const offered = update.value?.channels ?? [];
+  if (selected === "beta" && update.value?.channel === "stable")
+    return <Text as="p">{t("update.channelFallback")}</Text>;
+  if (!offered.includes("beta")) return null;
+  const choose = async (channel: UpdateChannel) => {
+    setSaving(true);
+    setError("");
+    try {
+      settings.accept(await call("set_update_channel", { channel }));
+      await update.refresh();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Stack direction="column" align="stretch" wrap={false}>
+      <SegmentedControl
+        label={t("update.channel")}
+        value={selected}
+        options={channelOptions.map(({ value, label }) => ({
+          value,
+          label: t(label),
+        }))}
+        disabled={disabled || saving}
+        onValueChange={(value) => {
+          const option = channelOptions.find((o) => o.value === value);
+          if (option && option.value !== selected) void choose(option.value);
+        }}
+      />
+      <Text as="p">
+        {t(
+          selected === "beta"
+            ? "update.channelBetaHint"
+            : "update.channelStableHint",
+        )}
+      </Text>
+      <Failure text={error} />
+    </Stack>
+  );
+}
+
 export function UpdateCard() {
   const { update } = useApp();
   const progress = useUpdateProgress();
@@ -98,6 +161,7 @@ export function UpdateCard() {
     progress?.phase === "installing";
   const failure =
     progress?.phase === "failed" ? progress : { version: "", error: "" };
+  const rollback = update.value?.rollback === true;
   const check = async () => {
     setChecking(true);
     setError("");
@@ -120,7 +184,9 @@ export function UpdateCard() {
     <Card title={t("update.title")}>
       <Text as="p">
         {update.value?.status === "available"
-          ? t("update.available", { version: update.value.version ?? "" })
+          ? t(rollback ? "update.rollbackAvailable" : "update.available", {
+              version: update.value.version ?? "",
+            })
           : t(
               update.value?.status === "current"
                 ? "update.current"
@@ -138,6 +204,7 @@ export function UpdateCard() {
           {update.value.notes}
         </Text>
       )}
+      <ChannelPicker disabled={!desktop || checking || busy} />
       <InstallProgress progress={progress} />
       <Failure text={update.error} />
       {failure.error && (
@@ -167,14 +234,24 @@ export function UpdateCard() {
             onClick={() => setConfirmVersion(update.value?.version)}
             disabled={busy || checking}
           >
-            {t(busy ? "update.updating" : "update.install")}
+            {t(
+              busy
+                ? "update.updating"
+                : rollback
+                  ? "update.rollback"
+                  : "update.install",
+            )}
           </Button>
         )}
       </Stack>
       {confirmVersion && confirmVersion === update.value?.version && (
         <Dialog
           open
-          title={t("update.confirmTitle")}
+          title={
+            rollback
+              ? t("update.rollbackTitle", { version: confirmVersion })
+              : t("update.confirmTitle")
+          }
           onOpenChange={(open) => {
             if (!open) setConfirmVersion(undefined);
           }}
@@ -196,7 +273,9 @@ export function UpdateCard() {
             </>
           }
         >
-          {t("update.confirmBody", { version: confirmVersion })}
+          {t(rollback ? "update.rollbackBody" : "update.confirmBody", {
+            version: confirmVersion,
+          })}
         </Dialog>
       )}
     </Card>

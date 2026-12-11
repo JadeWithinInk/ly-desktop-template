@@ -59,10 +59,14 @@ export type AppInfo = {
   logDir: string;
 };
 export type Mcp = { enabled: boolean; port: number; url: string | null };
+export type UpdateChannel = "stable" | "beta";
 export type Update = {
   status: "unconfigured" | "current" | "available";
   version?: string;
   notes?: string;
+  rollback?: boolean;
+  channel?: UpdateChannel;
+  channels?: UpdateChannel[];
 };
 export const updateProgressChanged = "updates:progress";
 export type UpdateProgress = { revision: number } & (
@@ -91,7 +95,11 @@ export type License = {
   warningAt: string | null;
   licenseId: string | null;
 };
-export type Settings = { theme: Theme; problem?: string | null };
+export type Settings = {
+  theme: Theme;
+  updateChannel?: UpdateChannel;
+  problem?: string | null;
+};
 export type ModuleSettings<T> = { value: T; problem: string | null };
 export type ModuleSettingsTable = ProductModuleSettings;
 export type ModuleName = keyof ModuleSettingsTable;

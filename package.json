@@ -25,6 +25,7 @@
     "smoke:run": "playwright test -c smoke",
     "package": "tauri build",
     "set-version": "node scripts/set-version.mjs",
+    "changelog": "node scripts/release.mjs changelog",
     "sync-template": "node scripts/sync-template.mjs",
     "tauri": "tauri"
   },

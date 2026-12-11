@@ -47,6 +47,7 @@ fn commands() -> invoke::Commands {
         app_info,
         settings::get_settings,
         settings::set_theme,
+        settings::set_update_channel,
         settings::module_settings_get,
         settings::module_settings_set,
         settings::project_settings_get,
