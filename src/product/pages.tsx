@@ -1,14 +1,7 @@
-import type { ComponentType } from "react";
-import { LayoutDashboard, type LucideIcon } from "lucide-react";
+import { LayoutDashboard } from "lucide-react";
 import { ExamplePage } from "./ExamplePage";
-import type { Key } from "../i18n";
+import type { PageModule } from "../app/registry";
 
-export interface PageModule {
-  path: string;
-  title: Key;
-  icon: LucideIcon;
-  page: ComponentType;
-}
 export const modules: PageModule[] = [
   {
     path: "/workspace",

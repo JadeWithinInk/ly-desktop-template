@@ -1,19 +1,16 @@
-import type { MessageKey, Translation } from "./core";
+import { combineMessages, type MessageKey, type Translation } from "./core";
 import { app } from "./zh-CN/app.messages";
 import { projects } from "./zh-CN/projects.messages";
 import { settings } from "./zh-CN/settings.messages";
 import { about } from "./zh-CN/about.messages";
-import { exampleMessages } from "../product/example.messages";
+import { productMessages } from "../product/messages";
 
 export const sourceLocale = "zh-CN";
 
-export const messages = {
-  example: exampleMessages,
-  ...app,
-  ...projects,
-  ...settings,
-  ...about,
-};
+export const messages = combineMessages(
+  { ...app, ...projects, ...settings, ...about },
+  productMessages,
+);
 
 export type Messages = typeof messages;
 export type Key = MessageKey<Messages>;
