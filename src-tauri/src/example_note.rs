@@ -1,3 +1,4 @@
+use crate::example_settings::ExampleProjectSettings;
 use crate::projects::{ProjectContext, ProjectModule, Projects, atomic_file};
 use crate::tasks::{NewTask, TaskHandle, Tasks};
 use serde::Serialize;
@@ -103,8 +104,12 @@ impl crate::diagnostics::DiagnosticsModule for NoteDiagnostics {
 
 fn write_report(project: &ProjectContext) -> io::Result<()> {
     let note = load(project)?;
+    let title = project
+        .settings::<ExampleProjectSettings>()
+        .map_err(io::Error::other)?
+        .report_title;
     let report = format!(
-        "项目：{}\n生成时间：{}\n备注字数：{}\n",
+        "{title}\n项目：{}\n生成时间：{}\n备注字数：{}\n",
         project.name(),
         chrono::Local::now().to_rfc3339(),
         note.text.chars().count()
@@ -183,12 +188,16 @@ mod tests {
         let first = projects.create_for_test("A");
         let second = projects.create_for_test("B");
         save(&first, "首件").unwrap();
+        first
+            .update_settings::<ExampleProjectSettings>(|s| s.report_title = "首件报告".into())
+            .unwrap();
 
         let id = start_report(&tasks, first.id().into(), Duration::from_millis(20)).unwrap();
         projects.switch(second.id()).unwrap();
         let done = tasks.wait(id).await;
         assert_eq!(done.status, TaskStatus::Succeeded, "{:?}", done.message);
         let report = load(&first).unwrap().report.unwrap();
+        assert!(report.starts_with("首件报告\n"));
         assert!(report.contains("项目：A") && report.contains("备注字数：2"));
         assert!(load(&second).unwrap().report.is_none());
 

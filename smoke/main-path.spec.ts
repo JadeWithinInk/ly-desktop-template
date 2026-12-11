@@ -183,7 +183,7 @@ test("示例报告在后台运行：显示进度并写入项目，可取消；�
   await expect(progress).toBeHidden();
   await expect(page.getByText(/备注字数：0/)).toBeVisible();
   const report = readFileSync(reportFile, "utf8");
-  expect(report).toMatch(/^项目：报告项目\n/);
+  expect(report).toMatch(/^示例报告\n项目：报告项目\n/);
 
   await start.click();
   await expect(progress).toBeVisible();

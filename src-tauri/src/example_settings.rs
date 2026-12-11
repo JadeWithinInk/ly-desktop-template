@@ -24,6 +24,32 @@ impl ModuleSettings for ExampleSettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ExampleProjectSettings {
+    pub report_title: String,
+}
+impl Default for ExampleProjectSettings {
+    fn default() -> Self {
+        Self {
+            report_title: "示例报告".into(),
+        }
+    }
+}
+
+impl ModuleSettings for ExampleProjectSettings {
+    const NAME: &'static str = "example-report";
+
+    fn validate(&self) -> Result<(), String> {
+        let length = self.report_title.trim().chars().count();
+        if (1..=40).contains(&length) {
+            Ok(())
+        } else {
+            Err("报告标题须为 1–40 个字符".into())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -33,5 +59,16 @@ mod tests {
         assert!(ExampleSettings::default().validate().is_ok());
         assert!(ExampleSettings { page_size: 9 }.validate().is_err());
         assert!(ExampleSettings { page_size: 201 }.validate().is_err());
+    }
+
+    #[test]
+    fn report_title_must_not_be_blank_or_too_long() {
+        assert!(ExampleProjectSettings::default().validate().is_ok());
+        for title in ["", "  ", &"长".repeat(41)] {
+            let settings = ExampleProjectSettings {
+                report_title: title.to_string(),
+            };
+            assert!(settings.validate().is_err(), "{title:?}");
+        }
     }
 }

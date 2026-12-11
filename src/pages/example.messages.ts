@@ -37,4 +37,8 @@ export const exampleMessages = defineMessages({
     pageSize: "每页条数",
     save: "保存",
   },
+  projectSettings: {
+    reportTitle: "示例报告标题",
+    save: "保存项目设置",
+  },
 });

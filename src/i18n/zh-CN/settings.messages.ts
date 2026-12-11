@@ -8,6 +8,12 @@ export const settings = defineMessages({
     system: "跟随系统",
     light: "浅色",
     dark: "深色",
+    project: {
+      title: "项目设置",
+      description:
+        "保存在当前项目「{name}」中，随项目复制、导出和导入；切换项目后显示该项目的设置。",
+      empty: "尚未打开项目。打开或新建项目后可修改项目设置。",
+    },
   },
   mcp: {
     title: "本机 MCP",

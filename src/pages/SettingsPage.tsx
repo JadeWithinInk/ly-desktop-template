@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -9,19 +9,24 @@ import {
   Stack,
   StatusBadge,
   Text,
+  TextField,
 } from "qing-steel";
 import { Monitor, Moon, Sun } from "lucide-react";
-import { Failure, PageHeading } from "../app/common";
+import { Failure, PageHeading, ProjectLink } from "../app/common";
 import { useApp } from "../app/state";
 import {
   call,
   desktop,
   errorText,
   moduleSettings,
+  projectSettings,
   saveModuleSettings,
+  saveProjectSettings,
+  type ExampleProjectSettings,
   type ExampleSettings,
   type Mcp,
   type ModuleSettings,
+  type ProjectModuleSettings,
   type Theme,
 } from "../desktop";
 import { useI18n } from "../i18n";
@@ -85,7 +90,109 @@ export function SettingsPage() {
       </Card>
       <McpSettings />
       <ExampleModuleSettings />
+      <ProjectSettings />
     </>
+  );
+}
+
+function ProjectSettings() {
+  const { active } = useApp();
+  const { t } = useI18n();
+  return (
+    <Card
+      title={t("settings.project.title")}
+      description={
+        active
+          ? t("settings.project.description", { name: active.name })
+          : undefined
+      }
+    >
+      {active ? (
+        <ExampleProjectSettingsForm key={active.id} projectId={active.id} />
+      ) : (
+        <Stack direction="column" align="start" wrap={false}>
+          <Text as="p">{t("settings.project.empty")}</Text>
+          <ProjectLink />
+        </Stack>
+      )}
+    </Card>
+  );
+}
+
+function ExampleProjectSettingsForm({ projectId }: { projectId: string }) {
+  const [saved, setSaved] =
+    useState<ProjectModuleSettings<ExampleProjectSettings> | null>(null);
+  const [title, setTitle] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const mounted = useRef(true);
+  const { t } = useI18n();
+  function accept(next: ProjectModuleSettings<ExampleProjectSettings>) {
+    setSaved(next);
+    setTitle(next.value.reportTitle);
+    setError("");
+  }
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    projectSettings("example-report")
+      .then((next) => {
+        if (active && next.projectId === projectId) accept(next);
+      })
+      .catch((e) => {
+        if (active) setError(errorText(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, retry]);
+  async function save() {
+    if (!saved) return;
+    setSaving(true);
+    setError("");
+    try {
+      const next = await saveProjectSettings(projectId, "example-report", {
+        ...saved.value,
+        reportTitle: title,
+      });
+      if (mounted.current) accept(next);
+    } catch (e) {
+      if (mounted.current) setError(errorText(e));
+    } finally {
+      if (mounted.current) setSaving(false);
+    }
+  }
+  return (
+    <Stack className="compact" direction="column" align="stretch" wrap={false}>
+      <TextField
+        label={t("example.projectSettings.reportTitle")}
+        autoComplete="off"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        disabled={!saved || saving}
+      />
+      {saved?.problem && <Alert tone="warn">{saved.problem}</Alert>}
+      <Failure
+        text={error}
+        retry={!saved ? () => setRetry((n) => n + 1) : undefined}
+      />
+      <div>
+        <Button
+          variant="tonal"
+          onClick={() => void save()}
+          disabled={!saved || saving || title === saved.value.reportTitle}
+        >
+          {t("example.projectSettings.save")}
+        </Button>
+      </div>
+    </Stack>
   );
 }
 

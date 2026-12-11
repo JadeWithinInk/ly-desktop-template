@@ -58,6 +58,12 @@ function backend(
           return { theme: "system" };
         case "module_settings_get":
           return { value: { pageSize: 50 }, problem: null };
+        case "project_settings_get":
+          return {
+            projectId: "a",
+            value: { reportTitle: "示例报告" },
+            problem: null,
+          };
         case "projects_list":
           return { projects: records, activeId: null };
         case "projects_create": {
@@ -489,6 +495,83 @@ test("模块设置恢复默认时说明原因，保存成功后提示消失，�
   });
   expect(field).toHaveValue(200);
   expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
+});
+
+test("项目设置跟随当前项目：未打开项目时提示，切换后读取新项目，保存写回显示中的项目", async () => {
+  const projects = [
+    { id: "a", name: "项目 A", description: "" },
+    { id: "b", name: "项目 B", description: "" },
+  ];
+  let activeId: string | null = null;
+  const titles: Record<string, string> = { a: "A 的报告", b: "B 的报告" };
+  const read = vi.fn(() => {
+    if (!activeId) throw new Error("当前没有打开的项目");
+    return {
+      projectId: activeId,
+      value: { reportTitle: titles[activeId] },
+      problem: activeId === "a" ? "此模块的设置无法读取，已恢复默认值。" : null,
+    };
+  });
+  const save = vi.fn(({ projectId, value }) => {
+    const next = value as { reportTitle: string };
+    if (next.reportTitle === "") throw new Error("报告标题须为 1–40 个字符");
+    titles[projectId as string] = next.reportTitle;
+    return { projectId, value: next, problem: null };
+  });
+  backend({
+    projects_list: () => ({ projects, activeId, revision: 1 }),
+    project_settings_get: read,
+    project_settings_set: save,
+  });
+  window.history.replaceState(null, "", "#/settings");
+  const user = userEvent.setup();
+  render(<App />);
+  expect(
+    await screen.findByText("尚未打开项目。打开或新建项目后可修改项目设置。"),
+  ).toBeVisible();
+  expect(read).not.toHaveBeenCalled();
+
+  activeId = "a";
+  await emit("projects:changed", { projects, activeId, revision: 2 });
+  expect(
+    await screen.findByText(
+      "保存在当前项目「项目 A」中，随项目复制、导出和导入；切换项目后显示该项目的设置。",
+    ),
+  ).toBeVisible();
+  const field = await screen.findByLabelText("示例报告标题");
+  await waitFor(() => expect(field).toHaveValue("A 的报告"));
+  expect(
+    screen.getByText("此模块的设置无法读取，已恢复默认值。"),
+  ).toBeVisible();
+  const button = screen.getByRole("button", { name: "保存项目设置" });
+  expect(button).toBeDisabled();
+
+  await user.clear(field);
+  await user.click(button);
+  expect(await screen.findByText("报告标题须为 1–40 个字符")).toBeVisible();
+  await user.type(field, "首件报告");
+  await user.click(button);
+  await waitFor(() =>
+    expect(save).toHaveBeenLastCalledWith({
+      projectId: "a",
+      module: "example-report",
+      value: { reportTitle: "首件报告" },
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByText("此模块的设置无法读取，已恢复默认值。"),
+    ).toBeNull(),
+  );
+  expect(button).toBeDisabled();
+
+  activeId = "b";
+  await emit("projects:changed", { projects, activeId, revision: 3 });
+  await waitFor(() =>
+    expect(screen.getByLabelText("示例报告标题")).toHaveValue("B 的报告"),
+  );
+  expect(read).toHaveBeenLastCalledWith({ module: "example-report" });
+  expect(titles).toEqual({ a: "首件报告", b: "B 的报告" });
 });
 
 const projectRows = () =>

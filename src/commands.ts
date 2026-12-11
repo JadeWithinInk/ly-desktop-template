@@ -6,6 +6,8 @@ import type {
   ModuleName,
   ModuleSettings,
   PackageImport,
+  ProjectModuleName,
+  ProjectModuleSettings,
   Projects,
   Settings,
   Tasks,
@@ -25,6 +27,14 @@ export type Commands = {
   module_settings_set: {
     args: { module: ModuleName; value: unknown };
     result: ModuleSettings<unknown>;
+  };
+  project_settings_get: {
+    args: { module: ProjectModuleName };
+    result: ProjectModuleSettings<unknown>;
+  };
+  project_settings_set: {
+    args: { projectId: string; module: ProjectModuleName; value: unknown };
+    result: ProjectModuleSettings<unknown>;
   };
   open_current_log: { result: null };
   log_frontend_error: {

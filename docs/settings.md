@@ -1,6 +1,6 @@
 # 应用设置与迁移
 
-应用资料目录下的 `settings.json` 保存用户级设置：框架自己的主题、MCP 启停与端口，以及各业务模块在 `modules.<模块名>` 下的设置。所有读写经过同一把锁，写入先落到同目录的临时文件再替换原文件。随项目复制和导出的配置属于项目，放在项目的 `portable/<模块名>/`，见[项目文件与迁移](projects.md)。
+应用资料目录下的 `settings.json` 保存用户级设置：框架自己的主题、MCP 启停与端口，以及各业务模块在 `modules.<模块名>` 下的设置。所有读写经过同一把锁，写入先落到同目录的临时文件再替换原文件。随项目复制和导出的选项写成[项目级设置](#项目级设置)，保存在项目的 `portable/settings.json`；项目自己的资源文件放在 `portable/<模块名>/`，见[项目文件与迁移](projects.md)。
 
 ```json
 {
@@ -124,3 +124,94 @@ fn rows_to_page_size(mut data: Value) -> Result<Value, String> {
 ```
 
 只增加带默认值的字段时不需要迁移。改名、拆分字段或改变取值含义时才提升版本。提升 `schema` 后，旧版应用读到新文件会拒绝启动；提升模块版本后，旧版应用对该模块只显示默认值且不可修改。需要降级时使用迁移前生成的备份。
+
+## 项目级设置
+
+项目级设置保存在当前项目的 `portable/settings.json`，随项目复制、导出和导入，切换项目后读写的是新项目的文件。格式与应用级的模块区相同，`schema` 是项目设置文件自己的版本，目前为 1：
+
+```json
+{
+  "schema": 1,
+  "modules": {
+    "example-report": { "version": 1, "data": { "reportTitle": "示例报告" } }
+  }
+}
+```
+
+| | 应用级 | 项目级 |
+| --- | --- | --- |
+| 文件 | 资料目录的 `settings.json` | 项目的 `portable/settings.json` |
+| 适用于 | 与项目无关的个人偏好：主题、列表每页条数、默认导出目录 | 描述项目本身、换一台电脑打开项目也应保持的选项：报告标题、检测阈值、单位制 |
+| 复制、导出、导入 | 不随项目 | 随项目 |
+| 没有打开项目时 | 照常读写 | 读写返回“当前没有打开的项目” |
+| 读取时机 | 启动时读入内存 | 每次读写都读文件，迁移和损坏在首次读到时处理 |
+
+拿不准时先问：把项目包发给同事，对方打开后这个选项应不应该和我一样？应该就放项目级。本机路径、凭据和缓存两边都不适合，放项目的 `local/<模块名>/`。
+
+### 写法
+
+1. 设置类型与应用级完全相同，实现同一个 `ModuleSettings`（`NAME`、`MIGRATIONS`、`validate`、`Default`），见 [example_settings.rs](../src-tauri/src/example_settings.rs) 的 `ExampleProjectSettings`，示例报告（[example_note.rs](../src-tauri/src/example_note.rs) 的 `write_report`）用它作为报告标题。派生产品删除示例时，一并删除 `main.rs` 中的 `project_module` 注册、`write_report` 中的读取、`desktop.ts` 中 `ProjectSettingsTable` 的条目和设置页的 `ExampleProjectSettingsForm`。
+
+2. 在 [main.rs](../src-tauri/src/main.rs) 用 `project_module` 注册，模块名规则和重复检查与 `module` 相同，两个级别各自检查：
+
+   ```rust
+   let preferences = settings::Registry::default()
+       .module::<example_settings::ExampleSettings>()
+       .project_module::<example_settings::ExampleProjectSettings>()
+       .open(&root)?;
+   ```
+
+3. Rust 业务代码通过 [项目上下文](projects.md#业务模块读写项目数据) 读写。上下文绑定取得时的项目编号，后台任务用 `task.project()?` 取得启动时的项目，切换项目后仍读写原项目：
+
+   ```rust
+   let project = task.project()?;
+   let title = project.settings::<ExampleProjectSettings>()?.report_title;
+   project.update_settings::<ExampleProjectSettings>(|s| s.report_title = "首件报告".into())?;
+   ```
+
+   | `ProjectContext` 方法 | 作用 |
+   | --- | --- |
+   | `settings::<T>()` | 读取，未保存过时返回默认值 |
+   | `update_settings::<T>(修改)` | 在当前值上修改、校验并保存，返回保存后的值 |
+   | `clear_settings::<T>()` | 删除该模块在项目中的值，之后读取得到默认值 |
+   | `effective::<T>(&preferences)` | 项目中保存过可用的值时取项目值，否则取应用级的值，见下文 |
+
+   项目已被删除时这些方法返回错误，不会重建目录。
+
+4. 前端在 [desktop.ts](../src/desktop.ts) 的 `ProjectSettingsTable` 登记模块名与类型。`projectSettings` 读取当前项目的设置，返回 `{ projectId, value, problem }`；保存时把读到的 `projectId` 原样传回，保存途中切换项目也不会写错项目：
+
+   ```ts
+   const saved = await projectSettings("example-report");
+   await saveProjectSettings(saved.projectId, "example-report", {
+     ...saved.value,
+     reportTitle: "首件报告",
+   });
+   ```
+
+   设置页的“项目设置”卡片是完整写法：卡片以当前项目编号为 `key`，切换项目时整体重新加载；没有打开项目时提示前往项目管理。
+
+### 并发
+
+读写在 `Projects` 的状态锁内进行，与新建、切换、重命名、删除串行，不会在删除项目途中写入，也不会在项目删除后重建目录。临时文件和备份都写在项目的 `local/`，再原子替换 `portable/settings.json`，因此同时进行的复制和导出只会读到完整的旧文件或新文件，项目包里不会出现临时文件或备份。
+
+`settings.json` 是 `portable/` 根下的保留文件名，`portable_dir("settings.json")` 会返回错误。业务模块不要直接读写这个文件。
+
+### 损坏与版本不符
+
+| 读到的内容 | 处理 |
+| --- | --- |
+| 没有文件 | 使用默认值，首次保存时创建文件。 |
+| 文件无法解析或 `schema` 无效 | 原文件移到项目的 `local/settings.broken-<uuid>.json`，全部模块恢复默认，每个模块都显示原因，直到该模块保存一次。 |
+| `schema` 高于本应用 | 文件保持原样，全部模块读到默认值，写入被拒绝。不会阻止应用启动或打开项目。 |
+| 某个模块的数据无法解析、校验不通过或模块迁移失败 | 原文件复制为 `local/settings.broken-<uuid>.json`，只有该模块从文件中移除并恢复默认，原因保留到该模块保存一次或应用重启。 |
+| 某个模块的 `version` 高于本应用 | 数据原样留在文件中，读取得到默认值，写入和 `clear_settings` 被拒绝。 |
+| 未注册模块的数据 | 原样保留。 |
+| 模块需要迁移 | 先把原文件复制为 `local/settings.backup-<uuid>.json`，再写回当前版本。 |
+
+模块的迁移和损坏处理在第一次读写该模块时进行，没有读到的模块保持原样。备份放在 `local/` 而不是 `portable/`：备份只对本机恢复有用，放进 `portable/` 会随每次复制和导出扩散到其他项目和电脑，且可能带上已损坏或旧版本的数据。备份不会自动清理，删除项目时随 `local/` 一起删除。
+
+### 项目级覆盖应用级
+
+同一个类型同时用 `module` 和 `project_module` 注册后，`effective::<T>(&preferences)` 按整个模块取值：项目中保存过该模块且可用时取项目值，否则取应用级的值（应用级也没有保存时为默认值）。项目中的值被判定损坏、或版本高于本应用时，同样退回应用级的值。`clear_settings` 删除项目值，即恢复跟随应用设置。
+
+覆盖以模块为单位，不按字段合并：`#[serde(default)]` 会把缺失字段补成默认值，按字段合并就分不清“项目里设成默认值”和“项目里没设”。需要部分字段可覆盖时，把这些字段拆成单独的模块，或在项目级类型中用 `Option<T>` 表示“未设置”，在业务代码中自行合并。模板界面只演示独立的项目级设置；需要“跟随应用设置”开关的产品，在页面上调用自己的命令执行 `clear_settings`。
