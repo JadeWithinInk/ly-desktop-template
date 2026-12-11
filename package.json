@@ -2,6 +2,7 @@
   "name": "ly-desktop-template",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "packageManager": "pnpm@12.28.0",
   "engines": {

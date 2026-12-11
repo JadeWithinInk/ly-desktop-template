@@ -1,0 +1,74 @@
+Copyright (c) 2026 JadeWithinInk. All rights reserved.
+版权所有 (c) 2026 JadeWithinInk，保留所有权利。
+
+========================================================================
+English
+========================================================================
+
+This repository and everything in it (source code, documentation, assets
+and build scripts, together the "Software") is the proprietary property of
+JadeWithinInk. It is published on GitHub for viewing only. No license or
+other right is granted, whether express or implied, except as stated below.
+
+Without prior written permission from JadeWithinInk, you may not:
+
+  - copy, reproduce or republish the Software or any part of it;
+  - modify, adapt, translate or create derivative works from it, including
+    products or templates derived from it;
+  - distribute, sublicense, sell, lease or otherwise make it available to
+    any third party;
+  - use it, in whole or in part, in any product, service or project.
+
+Viewing the source code on GitHub and using GitHub's own features for it
+(such as forking within GitHub, as permitted by GitHub's Terms of Service)
+are not restricted by this notice.
+
+Third-party dependencies are not part of the Software. Each of them remains
+under its own license, and nothing in this notice changes those terms.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+To request permission, contact JadeWithinInk through GitHub:
+https://github.com/JadeWithinInk
+
+========================================================================
+简体中文
+========================================================================
+
+本仓库及其全部内容（源代码、文档、资源和构建脚本，合称“本软件”）归
+JadeWithinInk 所有。仓库公开在 GitHub 上仅供查看，除下文明确说明外，
+不授予任何明示或默示的许可或其他权利。
+
+未经 JadeWithinInk 事先书面许可，不得：
+
+  - 复制、转载本软件或其任何部分；
+  - 修改、改编、翻译本软件，或基于它创建衍生作品，包括由它派生的产品
+    和模板；
+  - 向任何第三方分发、转授权、出售、出租或以其他方式提供本软件；
+  - 在任何产品、服务或项目中全部或部分使用本软件。
+
+在 GitHub 上查看源代码，以及按 GitHub 服务条款使用 GitHub 自身提供的
+功能（例如在 GitHub 内 fork），不受本声明限制。
+
+第三方依赖不属于本软件，各自遵循其自身的许可证，本声明不改变这些条款。
+
+本软件按“现状”提供，不附带任何明示或默示的担保，包括但不限于适销性、
+特定用途适用性和不侵权的担保。在任何情况下，版权所有者均不对因本软件
+或其使用而产生的任何索赔、损害或其他责任负责。
+
+如需获得许可，请通过 GitHub 联系 JadeWithinInk：
+https://github.com/JadeWithinInk
+
+========================================================================
+Derived products / 派生产品
+========================================================================
+
+Products created from this repository with the owner's authorization
+should replace this file with their own license and copyright holder.
+
+经所有者授权、由本仓库派生的产品，应把本文件替换为自己的许可证与
+版权人。
