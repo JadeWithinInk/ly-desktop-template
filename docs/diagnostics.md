@@ -26,7 +26,7 @@ panic 之后的表现取决于它发生的位置：
 
 以下三类错误通过 `log_frontend_error` 命令写入同一份日志，记录类型、当前路由、错误信息和堆栈：
 
-- [ErrorBoundary](../src/layout/ErrorBoundary.tsx) 捕获的页面渲染错误，附带 React 组件栈；
+- [ErrorBoundary](../src/layout/ErrorBoundary.tsx) 捕获的页面渲染错误，附带 React 组件栈；按需加载的页面文件载入失败也归入此类，堆栈以 `PageLoadError` 开头（见[页面注册](product.md#页面注册)）；
 - `window` 上未捕获的异常（`error` 事件）；
 - 未处理的 Promise 拒绝（`unhandledrejection` 事件）。
 
@@ -98,7 +98,7 @@ panic 之后的表现取决于它发生的位置：
 - 自动重新加载保留路由，但页面状态（表单、草稿、滚动位置）全部丢失；崩溃前已经写盘的数据不受影响。
 - 浏览器进程退出后只能重启整个应用。WebView2 运行时本身损坏或被卸载时，重启后仍会启动失败。
 - 心跳要 30 秒才判定，此前界面看起来只是卡住。
-- 原生对话框的文字在 Rust 中，固定为中文（与启动失败对话框一致），不走前端消息表。
+- 原生对话框的文字在 Rust 中，写在 Rust 消息表里，用 `Text::localized()` 按界面语言渲染（与启动失败对话框一致），不走前端消息表；设置读取之前的启动失败对话框按系统语言显示。
 
 ## 诊断包
 

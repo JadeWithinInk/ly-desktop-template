@@ -2,15 +2,18 @@ import type { ComponentType } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useLocation } from "react-router-dom";
 import { call, desktop, type WindowParams } from "../desktop";
+import type { PageLoader } from "./lazy";
 
 export const mainWindow = "main";
 export const projectParam = "project";
 
-export interface WindowPage {
+// load 按需加载页面，不计入首屏；page 直接引入，随首屏打包
+export type WindowPage = {
   kind: string;
   path: string;
-  page: ComponentType;
-}
+} & (
+  { load: PageLoader; page?: never } | { page: ComponentType; load?: never }
+);
 
 type ProductWindows = { windowPages?: WindowPage[] };
 

@@ -1,5 +1,6 @@
 //! 辅助窗口：产品登记窗口类型，前端或协议链接按类型和参数打开。默认没有任何类型，不能打开辅助窗口。
 
+use crate::i18n::{Text, text};
 use crate::projects::Projects;
 use crate::unsaved::Unsaved;
 use crate::webview_health::{self, Role};
@@ -41,7 +42,7 @@ pub type Params = BTreeMap<String, String>;
 pub struct WindowKind {
     name: String,
     route: String,
-    title: String,
+    title: Text,
     width: f64,
     height: f64,
     min: Option<(f64, f64)>,
@@ -56,7 +57,7 @@ pub struct WindowKind {
 impl WindowKind {
     /// `name` 是窗口类型名，也是窗口标签（`aux-<类型>-<序号>`）和位置记忆的键；
     /// `route` 是前端路由，在 `src/product/windows.tsx` 中登记同一路径的页面；`title` 是系统窗口标题。
-    pub fn new(name: &str, route: &str, title: &str) -> Self {
+    pub fn new(name: &str, route: &str, title: impl Into<Text>) -> Self {
         Self {
             name: name.into(),
             route: route.into(),
@@ -105,14 +106,11 @@ impl WindowKind {
         self
     }
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), Text> {
         let name_ok =
             self.name != MAIN && self.name.len() <= 24 && window_state::valid_key(&self.name);
         if !name_ok {
-            return Err(format!(
-                "窗口类型名须为小写字母开头的字母、数字或连字符，最长 24 字符，且不能是 main：{}",
-                self.name
-            ));
+            return Err(text!("windowing.kindInvalid", name = &self.name));
         }
         let route_ok = self.route.len() > 1
             && self.route.len() <= 64
@@ -122,13 +120,15 @@ impl WindowKind {
                 c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '/' | '-' | '_')
             });
         if !route_ok {
-            return Err(format!(
-                "窗口 {} 的路由须以 / 开头，由小写字母、数字、/、-、_ 组成：{}",
-                self.name, self.route
+            return Err(text!(
+                "windowing.routeInvalid",
+                name = &self.name,
+                route = &self.route
             ));
         }
-        if self.title.trim().is_empty() || self.title.chars().count() > 100 {
-            return Err(format!("窗口 {} 的标题须为 1–100 个字符", self.name));
+        let title = self.title.to_string();
+        if title.trim().is_empty() || title.chars().count() > 100 {
+            return Err(text!("windowing.titleInvalid", name = &self.name));
         }
         let length = |v: f64| v.is_finite() && v > 0.0 && v <= 10_000.0;
         let sized = length(self.width)
@@ -137,14 +137,18 @@ impl WindowKind {
                 .min
                 .is_none_or(|(w, h)| length(w) && length(h) && w <= self.width && h <= self.height);
         if !sized {
-            return Err(format!("窗口 {} 的尺寸无效", self.name));
+            return Err(text!("windowing.sizeInvalid", name = &self.name));
         }
         if let Some(command) = self
             .commands
             .iter()
             .find(|c| c.is_empty() || !c.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
         {
-            return Err(format!("窗口 {} 声明的命令名无效：{command}", self.name));
+            return Err(text!(
+                "windowing.commandInvalid",
+                name = &self.name,
+                command = command
+            ));
         }
         Ok(())
     }
@@ -158,6 +162,7 @@ struct Opened {
 }
 
 #[derive(Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 enum Plan {
     Focus(String),
     Create {
@@ -180,9 +185,9 @@ struct Registry {
 #[derive(Clone, Default)]
 pub struct Windows(Arc<Mutex<Registry>>);
 
-fn valid_params(params: &Params) -> Result<(), String> {
+fn valid_params(params: &Params) -> Result<(), Text> {
     if params.len() > MAX_PARAMS {
-        return Err(format!("窗口参数最多 {MAX_PARAMS} 个"));
+        return Err(text!("windowing.tooManyParams", max = MAX_PARAMS));
     }
     for (key, value) in params {
         let mut chars = key.chars();
@@ -190,13 +195,16 @@ fn valid_params(params: &Params) -> Result<(), String> {
             && chars.next().is_some_and(|c| c.is_ascii_lowercase())
             && chars.all(|c| c.is_ascii_alphanumeric());
         if !key_ok {
-            return Err(format!("窗口参数名无效：{key:?}"));
+            return Err(text!(
+                "windowing.paramNameInvalid",
+                name = format!("{key:?}")
+            ));
         }
         if value.is_empty()
             || value.chars().count() > MAX_VALUE
             || value.chars().any(char::is_control)
         {
-            return Err(format!("窗口参数 {key} 的值无效"));
+            return Err(text!("windowing.paramValueInvalid", name = key));
         }
     }
     Ok(())
@@ -234,7 +242,7 @@ impl Windows {
 
     /// 登记窗口类型。类型名或路由无效、重复时返回错误。
     #[allow(dead_code)]
-    pub fn register(&self, kind: WindowKind) -> Result<(), String> {
+    pub fn register(&self, kind: WindowKind) -> Result<(), Text> {
         kind.validate()?;
         let mut registry = self.registry();
         if registry
@@ -242,7 +250,7 @@ impl Windows {
             .iter()
             .any(|k| k.name == kind.name || k.route == kind.route)
         {
-            return Err(format!("窗口类型重复登记：{}", kind.name));
+            return Err(text!("windowing.kindDuplicated", name = &kind.name));
         }
         registry.kinds.push(kind);
         Ok(())
@@ -253,7 +261,7 @@ impl Windows {
         kind: &str,
         params: Params,
         project_name: impl Fn(&str) -> Option<String>,
-    ) -> Result<Plan, String> {
+    ) -> Result<Plan, Text> {
         valid_params(&params)?;
         let mut registry = self.registry();
         let kind = registry
@@ -261,14 +269,19 @@ impl Windows {
             .iter()
             .find(|k| k.name == kind)
             .cloned()
-            .ok_or_else(|| format!("没有登记窗口类型 {kind}"))?;
-        let mut title = kind.title.clone();
+            .ok_or_else(|| text!("windowing.kindUnknown", kind = kind))?;
+        let mut title = kind.title.localized();
         if kind.project_bound {
             let id = params
                 .get(PROJECT)
-                .ok_or_else(|| format!("窗口 {} 需要项目参数", kind.name))?;
-            let name = project_name(id).ok_or("项目不存在或已删除")?;
-            title = format!("{title} - {name}");
+                .ok_or_else(|| text!("windowing.projectRequired", name = &kind.name))?;
+            let name = project_name(id).ok_or_else(|| text!("windowing.projectMissing"))?;
+            title = text!(
+                "windowing.titleWithProject",
+                title = kind.title.clone(),
+                project = name
+            )
+            .localized();
         }
         if kind.singleton
             && let Some(open) = registry
@@ -279,7 +292,7 @@ impl Windows {
             return Ok(Plan::Focus(open.label.clone()));
         }
         if registry.opened.len() >= MAX_WINDOWS {
-            return Err(format!("最多同时打开 {MAX_WINDOWS} 个辅助窗口"));
+            return Err(text!("windowing.tooMany", max = MAX_WINDOWS));
         }
         let cascade = registry
             .opened
@@ -374,7 +387,7 @@ impl Windows {
     }
 
     /// 打开（或切到已打开的单例）辅助窗口，返回窗口标签。
-    pub fn open(&self, app: &AppHandle, kind: &str, params: Params) -> Result<String, String> {
+    pub fn open(&self, app: &AppHandle, kind: &str, params: Params) -> Result<String, Text> {
         let projects = app.state::<Projects>().inner().clone();
         match self.plan(kind, params, |id| projects.name_of(id))? {
             Plan::Focus(label) => {
@@ -397,7 +410,7 @@ impl Windows {
                 Err(e) => {
                     self.forget(&label);
                     tracing::warn!(kind = kind.name, reason = %e, "无法打开辅助窗口");
-                    Err(format!("无法打开窗口：{e}"))
+                    Err(text!("windowing.createFailed", error = e.to_string()))
                 }
             },
         }
@@ -491,12 +504,12 @@ fn follow_main(main: &WebviewWindow, windows: &Windows) {
 }
 
 /// 主窗口已关闭（仍有不随主窗口关闭的辅助窗口）时重新创建主窗口。须在主线程以外调用。
-pub fn reopen_main(app: &AppHandle) -> Result<(), String> {
+pub fn reopen_main(app: &AppHandle) -> Result<(), Text> {
     if app.get_webview_window(MAIN).is_some() {
         return Ok(());
     }
     let window = window_state::build(app, window_state::main_config(app)?, MAIN, 0)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Text::Raw(e.to_string()))?;
     webview_health::attach(&window, Role::Main);
     app.state::<Unsaved>().attach(&window, false);
     follow_main(&window, &app.state::<Windows>());
@@ -505,7 +518,7 @@ pub fn reopen_main(app: &AppHandle) -> Result<(), String> {
 }
 
 /// 删除项目前调用：绑定该项目的其他窗口有未保存修改时拒绝，并切到该窗口。
-pub fn ensure_project_saved(app: &AppHandle, project: &str, caller: &str) -> Result<(), String> {
+pub fn ensure_project_saved(app: &AppHandle, project: &str, caller: &str) -> Result<(), Text> {
     let (Some(windows), Some(unsaved)) = (app.try_state::<Windows>(), app.try_state::<Unsaved>())
     else {
         return Ok(());
@@ -520,7 +533,7 @@ pub fn ensure_project_saved(app: &AppHandle, project: &str, caller: &str) -> Res
             if let Some(window) = app.get_webview_window(&label) {
                 focus(&window);
             }
-            Err("该项目在其他窗口中有未保存的修改，请先在该窗口中保存或关闭后再删除".into())
+            Err(text!("windowing.projectUnsaved"))
         }
         None => Ok(()),
     }
@@ -541,7 +554,7 @@ pub async fn window_open(
     windows: State<'_, Windows>,
     kind: String,
     params: Params,
-) -> Result<String, String> {
+) -> Result<String, Text> {
     windows.open(&app, &kind, params)
 }
 
@@ -663,7 +676,7 @@ mod tests {
     fn invalid_requests_are_refused() {
         let windows = Windows::default();
         windows.register(note()).unwrap();
-        let refused = |kind: &str, p: Params| windows.plan(kind, p, known).unwrap_err();
+        let refused = |kind: &str, p: Params| windows.plan(kind, p, known).unwrap_err().to_string();
         assert!(refused("missing", Params::new()).contains("没有登记"));
         assert!(refused("note", Params::new()).contains("项目参数"));
         assert!(refused("note", params(&[("project", "gone")])).contains("不存在"));

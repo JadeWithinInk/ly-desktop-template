@@ -46,6 +46,7 @@ const { values, positionals } = parseArgs({
     manifest: { type: "string" },
     current: { type: "string" },
     from: { type: "string" },
+    since: { type: "string" },
     notes: { type: "string" },
     "public-key-file": { type: "string" },
     github: { type: "boolean" },
@@ -59,7 +60,7 @@ const usage = [
   "node scripts/release.mjs manifest --tag <tag> --output <目录> [--repo <owner/repo>] [--github]",
   "node scripts/release.mjs channel --manifest <latest.json> --output <beta.json> [--current <文件或地址>]",
   "node scripts/release.mjs rollback --manifest <好版本的 latest.json> --from <坏版本,…> --output <文件> [--notes <说明>]",
-  "node scripts/release.mjs changelog <版本号> [--github] [--repo <owner/repo>]",
+  "node scripts/release.mjs changelog <版本号> [--since <提交或 tag>] [--github] [--repo <owner/repo>]",
 ].join("\n");
 const read = (relative) => readFileSync(path.join(root, relative), "utf8");
 const git = gitRunner(root);
@@ -147,7 +148,9 @@ function cargoName() {
 }
 
 async function changes(version, to) {
-  const from = previousTag(git, version, to);
+  if (values.since !== undefined && !refExists(git, values.since))
+    fail("--since 指定的提交或 tag 不存在：" + values.since);
+  const from = values.since ?? previousTag(git, version, to);
   const entries = collectChanges(git, from, to);
   if (values.github) {
     const repo = repository();

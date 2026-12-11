@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use crate::projects::atomic_file;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -178,6 +179,7 @@ pub struct Placement {
 
 /// 读取 `window-state.json`。版本 1 只记录主窗口，读入后视为 `main` 一项；
 /// 版本 2 按键记录各类窗口，无效的单项丢弃并写入日志，其余照常恢复。
+// i18n-exempt 解析失败的原因只写入日志，不显示给用户
 pub fn parse(bytes: &[u8]) -> Result<BTreeMap<String, Saved>, String> {
     let value: Value = serde_json::from_slice(bytes).map_err(|e| format!("内容无效：{e}"))?;
     let entry = |value: Value| -> Result<Saved, String> {
@@ -304,14 +306,14 @@ impl WindowStates {
     }
 }
 
-pub fn main_config(app: &AppHandle) -> Result<WindowConfig, String> {
+pub fn main_config(app: &AppHandle) -> Result<WindowConfig, Text> {
     app.config()
         .app
         .windows
         .iter()
         .find(|w| w.label == MAIN)
         .cloned()
-        .ok_or_else(|| "缺少主窗口配置".into())
+        .ok_or_else(|| text!("window.mainMissing"))
 }
 
 /// 登记窗口状态并以隐藏状态创建主窗口，放到记忆的位置后再显示。

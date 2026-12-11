@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -29,7 +30,7 @@ const MAX_MESSAGE: u64 = 64 * 1024;
 const ACK: &[u8] = b"ok\n";
 pub const DATA_DIR_VARIABLE: &str = "LY_DESKTOP_DATA_DIR";
 
-pub fn data_dir(local_data: &Path) -> Result<PathBuf, String> {
+pub fn data_dir(local_data: &Path) -> Result<PathBuf, Text> {
     resolve_data_dir(
         local_data,
         cfg!(debug_assertions),
@@ -41,7 +42,7 @@ fn resolve_data_dir(
     local_data: &Path,
     debug: bool,
     redirect: Option<OsString>,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, Text> {
     if !debug {
         return Ok(local_data.join("production"));
     }
@@ -54,18 +55,20 @@ fn resolve_data_dir(
             .collect()
     };
     let rejected = if !dir.is_absolute() {
-        Some("须为绝对路径")
+        Some(text!("instance.dataDirNotAbsolute"))
     } else if dir.components().any(|c| c == Component::ParentDir) {
-        Some("不能包含 ..")
+        Some(text!("instance.dataDirParent"))
     } else if components(&dir).starts_with(&components(local_data)) {
-        Some("不能位于应用自己的数据目录中")
+        Some(text!("instance.dataDirInside"))
     } else {
         None
     };
     match rejected {
-        Some(reason) => Err(format!(
-            "环境变量 {DATA_DIR_VARIABLE} {reason}：{}",
-            dir.display()
+        Some(reason) => Err(text!(
+            "instance.dataDirRejected",
+            variable = DATA_DIR_VARIABLE,
+            reason = reason,
+            path = dir.display().to_string(),
         )),
         None => Ok(dir),
     }
@@ -117,7 +120,7 @@ pub async fn acquire(
     root: &Path,
     launch: &Launch,
     wait: Duration,
-) -> Result<Acquired, String> {
+) -> Result<Acquired, Text> {
     let open = || -> io::Result<File> {
         fs::create_dir_all(root)?;
         fs::OpenOptions::new()
@@ -127,7 +130,7 @@ pub async fn acquire(
             .truncate(false)
             .open(root.join(".instance.lock"))
     };
-    let lease = open().map_err(|e| e.to_string())?;
+    let lease = open().map_err(Text::from)?;
     let pipe = pipe_name(identifier, session(), root);
     match lease.try_lock() {
         Ok(()) => {
@@ -141,9 +144,10 @@ pub async fn acquire(
         }
         Err(e) => match forward(&pipe, launch, wait).await {
             Ok(()) => Ok(Acquired::Forwarded),
-            Err(_) => Err(format!(
-                "无法独占数据目录 {}，请检查应用是否已打开：{e}",
-                root.display()
+            Err(_) => Err(text!(
+                "instance.locked",
+                path = root.display().to_string(),
+                error = e.to_string(),
             )),
         },
     }
@@ -174,6 +178,7 @@ async fn forward(pipe: &str, launch: &Launch, wait: Duration) -> io::Result<()> 
         if reply == ACK {
             Ok(())
         } else {
+            // i18n-exempt 转交失败只决定是否报告数据目录被占用，原因不显示
             Err(io::Error::other("已运行的实例没有确认"))
         }
     };
@@ -343,7 +348,7 @@ mod tests {
         ] {
             let result = resolve_data_dir(local, true, Some(rejected.into()));
             assert!(
-                matches!(&result, Err(e) if e.contains(DATA_DIR_VARIABLE)),
+                matches!(&result, Err(e) if e.to_string().contains(DATA_DIR_VARIABLE)),
                 "{rejected}: {result:?}"
             );
         }
@@ -406,7 +411,7 @@ mod tests {
             Err(e) => e,
             Ok(_) => panic!("不应转交给未响应的实例"),
         };
-        assert!(error.starts_with("无法独占数据目录"), "{error}");
+        assert!(error.to_string().starts_with("无法独占数据目录"), "{error}");
     }
 
     #[tokio::test]
@@ -417,7 +422,7 @@ mod tests {
         let wait = Duration::from_secs(5);
         let started = std::time::Instant::now();
         let result = acquire(ID, dir.path(), &launch(&[]), wait).await;
-        assert!(matches!(result, Err(e) if e.starts_with("无法独占数据目录")));
+        assert!(matches!(result, Err(e) if e.to_string().starts_with("无法独占数据目录")));
         assert!(started.elapsed() < wait);
     }
 
@@ -427,6 +432,6 @@ mod tests {
         let instance = primary(dir.path()).await;
         tokio::spawn(instance.serve(|_| async { false }).unwrap());
         let result = acquire(ID, dir.path(), &launch(&[]), Duration::from_secs(2)).await;
-        assert!(matches!(result, Err(e) if e.starts_with("无法独占数据目录")));
+        assert!(matches!(result, Err(e) if e.to_string().starts_with("无法独占数据目录")));
     }
 }

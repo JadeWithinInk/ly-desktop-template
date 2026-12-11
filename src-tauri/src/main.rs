@@ -2,6 +2,7 @@
 
 mod crash;
 mod diagnostics;
+mod i18n;
 mod instance;
 mod invoke;
 mod licensing;
@@ -50,6 +51,7 @@ fn commands() -> invoke::Commands {
         settings::get_settings,
         settings::set_theme,
         settings::set_update_channel,
+        settings::set_language,
         settings::module_settings_get,
         settings::module_settings_set,
         settings::project_settings_get,
@@ -91,88 +93,90 @@ fn commands() -> invoke::Commands {
     ]
 }
 
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let instance = app.state::<instance::Instance>();
+    let root = instance.root().to_path_buf();
+    let log_dir = root.join("logs");
+    let config: RuntimeConfig = serde_json::from_str(include_str!("../runtime.json"))?;
+    app.manage(logging::initialize(
+        log_dir.clone(),
+        config.log_retention_days,
+    )?);
+    tracing::info!(data_dir = %root.display(), "应用启动");
+    window_state::open(app.handle(), &root)?;
+    let unsaved = unsaved::Unsaved::default();
+    unsaved::attach_main(app.handle(), &unsaved);
+    app.manage(unsaved);
+    let preferences = product::settings(settings::Registry::default()).open(&root)?;
+    i18n::set_preference(&preferences.get().language);
+    let projects = product::projects(projects::Registry::default()).open(&root)?;
+    projects::forward_changes(app.handle(), &projects);
+    let tasks = tasks::Tasks::new(projects.clone());
+    tasks::forward_changes(app.handle(), &tasks);
+    let server = mcp::Mcp::new(projects.clone(), tasks.clone(), product::mcp_tools());
+    if let Err(e) = tauri::async_runtime::block_on(server.restore(&preferences)) {
+        tracing::warn!(reason=%e,"无法恢复 MCP 监听");
+    }
+    app.manage(server);
+    app.manage(preferences);
+    app.manage(projects);
+    app.manage(tasks);
+    app.manage(
+        product::diagnostics(
+            diagnostics::Registry::default().module(webview_health::RecentFaults),
+            app.handle(),
+        )
+        .build()?,
+    );
+    // 运行时的 app.config() 由 tauri-codegen 生成，其中 bundle.fileAssociations 恒为空
+    let bundled: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json"))?;
+    app.manage(projects::Packages::new(projects::PackageType::from_config(
+        &bundled,
+    )?));
+    app.manage(links::Links::from_config(&bundled)?);
+    windowing::install(app.handle());
+    let launch = instance::Launch::current();
+    let relaunched = updates::relaunched_after_update(&root, &launch.args, SystemTime::now());
+    if relaunched {
+        tracing::info!("更新安装后按原启动参数重启，不再重复导入项目包和处理协议链接");
+    } else {
+        projects::receive_packages(app.handle(), &launch.args, &launch.cwd);
+    }
+    app.manage(updates::Updates::default());
+    licensing::initialize(root.clone());
+    let built_at = env!("APP_BUILD_SECONDS")
+        .parse()
+        .ok()
+        .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
+        .map(|d| d.to_rfc3339())
+        .unwrap_or_default();
+    app.manage(AppInfo {
+        name: app
+            .config()
+            .product_name
+            .clone()
+            .unwrap_or_else(|| app.package_info().name.clone()),
+        version: app.package_info().version.to_string(),
+        commit: env!("APP_COMMIT").into(),
+        built_at,
+        data_dir: root.clone(),
+        log_dir,
+    });
+    diagnostics::start_session(app.handle(), &root);
+    product::setup(app.handle())?;
+    if !relaunched {
+        links::receive(app.handle(), &launch.args);
+    }
+    instance.listen(app.handle());
+    Ok(())
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
-            let instance = app.state::<instance::Instance>();
-            let root = instance.root().to_path_buf();
-            let log_dir = root.join("logs");
-            let config: RuntimeConfig = serde_json::from_str(include_str!("../runtime.json"))?;
-            app.manage(logging::initialize(
-                log_dir.clone(),
-                config.log_retention_days,
-            )?);
-            tracing::info!(data_dir = %root.display(), "应用启动");
-            window_state::open(app.handle(), &root)?;
-            let unsaved = unsaved::Unsaved::default();
-            unsaved::attach_main(app.handle(), &unsaved);
-            app.manage(unsaved);
-            let preferences = product::settings(settings::Registry::default()).open(&root)?;
-            let projects = product::projects(projects::Registry::default()).open(&root)?;
-            projects::forward_changes(app.handle(), &projects);
-            let tasks = tasks::Tasks::new(projects.clone());
-            tasks::forward_changes(app.handle(), &tasks);
-            let server = mcp::Mcp::new(projects.clone(), tasks.clone(), product::mcp_tools());
-            if let Err(e) = tauri::async_runtime::block_on(server.restore(&preferences)) {
-                tracing::warn!(reason=%e,"无法恢复 MCP 监听");
-            }
-            app.manage(server);
-            app.manage(preferences);
-            app.manage(projects);
-            app.manage(tasks);
-            app.manage(
-                product::diagnostics(
-                    diagnostics::Registry::default().module(webview_health::RecentFaults),
-                    app.handle(),
-                )
-                .build()?,
-            );
-            // 运行时的 app.config() 由 tauri-codegen 生成，其中 bundle.fileAssociations 恒为空
-            let bundled: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json"))?;
-            app.manage(projects::Packages::new(projects::PackageType::from_config(
-                &bundled,
-            )?));
-            app.manage(links::Links::from_config(&bundled)?);
-            windowing::install(app.handle());
-            let launch = instance::Launch::current();
-            let relaunched =
-                updates::relaunched_after_update(&root, &launch.args, SystemTime::now());
-            if relaunched {
-                tracing::info!("更新安装后按原启动参数重启，不再重复导入项目包和处理协议链接");
-            } else {
-                projects::receive_packages(app.handle(), &launch.args, &launch.cwd);
-            }
-            app.manage(updates::Updates::default());
-            licensing::initialize(root.clone());
-            let built_at = env!("APP_BUILD_SECONDS")
-                .parse()
-                .ok()
-                .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
-                .map(|d| d.to_rfc3339())
-                .unwrap_or_default();
-            app.manage(AppInfo {
-                name: app
-                    .config()
-                    .product_name
-                    .clone()
-                    .unwrap_or_else(|| app.package_info().name.clone()),
-                version: app.package_info().version.to_string(),
-                commit: env!("APP_COMMIT").into(),
-                built_at,
-                data_dir: root.clone(),
-                log_dir,
-            });
-            diagnostics::start_session(app.handle(), &root);
-            product::setup(app.handle())?;
-            if !relaunched {
-                links::receive(app.handle(), &launch.args);
-            }
-            instance.listen(app.handle());
-            Ok(())
-        })
+        .setup(|app| setup(app).map_err(crash::remember_setup_error))
         .invoke_handler(invoke::handler(commands(), product::commands())?)
         .build(tauri::generate_context!())?;
     let root = instance::data_dir(&app.path().app_local_data_dir()?)?;
@@ -197,12 +201,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
-    if let Err(failure) = crash::guard(|| run().map_err(|e| e.to_string())) {
+    if let Err(failure) = crash::guard(|| run().map_err(crash::error_text)) {
         eprintln!("{}：{}", failure.title, failure.message);
         crash::hide_windows();
         rfd::MessageDialog::new()
-            .set_title(failure.title)
-            .set_description(failure.message)
+            .set_title(failure.title.localized())
+            .set_description(failure.message.localized())
             .set_level(rfd::MessageLevel::Error)
             .show();
         std::process::exit(1);

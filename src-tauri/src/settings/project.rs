@@ -1,7 +1,8 @@
 use super::{
-    FROZEN, Fault, Migration, ModuleSettings, Preferences, Registered, broken, damaged_message,
-    load_area, newer_message, persist, read_versioned, settle, sibling, valid_name,
+    Fault, Migration, ModuleSettings, Preferences, Registered, broken, damaged_message, frozen,
+    load_area, newer_message, persist, plain, read_versioned, settle, sibling, valid_name,
 };
+use crate::i18n::{Text, text};
 use crate::projects::{ProjectContext, Projects};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -14,7 +15,6 @@ use tauri::State;
 
 pub(crate) const PROJECT_FILE: &str = "settings.json";
 const MIGRATIONS: &[Migration] = &[];
-const NO_PROJECT: &str = "当前没有打开的项目，请先选择或新建项目";
 
 #[derive(Default, Serialize, Deserialize)]
 struct Document {
@@ -36,21 +36,21 @@ impl Document {
 fn read_document(bytes: &[u8]) -> Result<(Document, bool), Fault> {
     let (value, migrated) = read_versioned(bytes, MIGRATIONS)?;
     if !value.is_object() {
-        return Err(broken("设置内容应为对象"));
+        return Err(broken(text!("settings.notObject")));
     }
-    let mut document: Document = serde_json::from_value(value).map_err(broken)?;
+    let mut document: Document = serde_json::from_value(value).map_err(|e| broken(plain(e)))?;
     document.schema = MIGRATIONS.len() as u32 + 1;
     Ok((document, migrated))
 }
 
 #[derive(Default)]
 struct Notice {
-    file: Option<String>,
-    modules: HashMap<&'static str, Option<String>>,
+    file: Option<Text>,
+    modules: HashMap<&'static str, Option<Text>>,
 }
 
 impl Notice {
-    fn problem(&self, module: &str) -> Option<String> {
+    fn problem(&self, module: &str) -> Option<Text> {
         match self.modules.get(module) {
             Some(problem) => problem.clone(),
             None => self.file.clone(),
@@ -77,12 +77,12 @@ pub(crate) struct ProjectStore<'a> {
 
 struct Opened {
     document: Document,
-    frozen: Option<String>,
+    frozen: Option<Text>,
 }
 
 struct Slot {
     stored: Option<Value>,
-    problem: Option<String>,
+    problem: Option<Text>,
 }
 
 impl<'a> ProjectStore<'a> {
@@ -104,17 +104,17 @@ impl<'a> ProjectStore<'a> {
         self.portable.join(PROJECT_FILE)
     }
 
-    fn local(&self) -> Result<PathBuf, String> {
-        (self.local)().map_err(|e| e.to_string())
+    fn local(&self) -> Result<PathBuf, Text> {
+        Ok((self.local)()?)
     }
 
     fn temp(local: &Path) -> PathBuf {
         local.join(format!(".settings-{}.tmp", uuid::Uuid::new_v4()))
     }
 
-    fn open(&self, module: &Registered) -> Result<Opened, String> {
+    fn open(&self, module: &Registered) -> Result<Opened, Text> {
         if !valid_name(module.name) {
-            return Err(format!("设置模块名无效：{}", module.name));
+            return Err(text!("settings.moduleNameInvalid", name = module.name));
         }
         let path = self.path();
         let bytes = match fs::read(&path) {
@@ -125,26 +125,22 @@ impl<'a> ProjectStore<'a> {
                     frozen: None,
                 });
             }
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(e.into()),
         };
         let (mut document, migrated) = match read_document(&bytes) {
             Ok(read) => read,
             Err(Fault::Newer(version)) => {
                 return Ok(Opened {
                     document: Document::empty(),
-                    frozen: Some(format!(
-                        "项目设置文件来自更高版本（{version}），当前显示默认值，且不能在本版本修改。"
-                    )),
+                    frozen: Some(text!("settings.projectNewer", version = version)),
                 });
             }
             Err(Fault::Broken(reason)) => {
                 let (backup, name) = sibling(&self.local()?, "broken");
-                fs::rename(&path, &backup).map_err(|e| e.to_string())?;
+                fs::rename(&path, &backup)?;
                 tracing::warn!(project = self.id, file=%backup.display(), %reason, "项目设置文件已备份，已恢复默认值");
                 self.notices.with(self.id, |notice| {
-                    notice.file = Some(format!(
-                        "项目设置文件无法读取，已恢复默认值。原文件保留为 local/{name}"
-                    ));
+                    notice.file = Some(text!("settings.projectDamaged", file = name));
                     notice.modules.clear();
                 });
                 return Ok(Opened {
@@ -180,7 +176,7 @@ impl<'a> ProjectStore<'a> {
         })
     }
 
-    fn save(&self, document: &Document) -> Result<(), String> {
+    fn save(&self, document: &Document) -> Result<(), Text> {
         let local = self.local()?;
         persist(&self.path(), &Self::temp(&local), document)
     }
@@ -191,7 +187,7 @@ impl<'a> ProjectStore<'a> {
         });
     }
 
-    fn read(&self, module: &Registered) -> Result<Slot, String> {
+    fn read(&self, module: &Registered) -> Result<Slot, Text> {
         let opened = self.open(module)?;
         if let Some(problem) = opened.frozen {
             return Ok(Slot {
@@ -211,10 +207,10 @@ impl<'a> ProjectStore<'a> {
         })
     }
 
-    fn write(&self, module: &Registered, value: Value) -> Result<Value, String> {
+    fn write(&self, module: &Registered, value: Value) -> Result<Value, Text> {
         let mut opened = self.open(module)?;
         if opened.frozen.is_some() {
-            return Err(FROZEN.into());
+            return Err(frozen());
         }
         let data = (module.check)(value)?;
         opened
@@ -226,10 +222,10 @@ impl<'a> ProjectStore<'a> {
         Ok(data)
     }
 
-    fn clear(&self, module: &Registered) -> Result<(), String> {
+    fn clear(&self, module: &Registered) -> Result<(), Text> {
         let mut opened = self.open(module)?;
         if opened.frozen.is_some() {
-            return Err(FROZEN.into());
+            return Err(frozen());
         }
         if opened.document.modules.remove(module.name).is_some() {
             self.save(&opened.document)?;
@@ -239,26 +235,23 @@ impl<'a> ProjectStore<'a> {
     }
 }
 
-fn typed<T: ModuleSettings>(value: Option<Value>) -> Result<Option<T>, String> {
-    value
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(|e| e.to_string())
+fn typed<T: ModuleSettings>(value: Option<Value>) -> Result<Option<T>, Text> {
+    value.map(serde_json::from_value).transpose().map_err(plain)
 }
 
 impl ProjectContext {
-    fn stored<T: ModuleSettings>(&self) -> Result<Option<T>, String> {
+    fn stored<T: ModuleSettings>(&self) -> Result<Option<T>, Text> {
         typed(
             self.with_settings(|store| store.read(&Registered::of::<T>()))?
                 .stored,
         )
     }
 
-    pub fn settings<T: ModuleSettings>(&self) -> Result<T, String> {
+    pub fn settings<T: ModuleSettings>(&self) -> Result<T, Text> {
         Ok(self.stored::<T>()?.unwrap_or_default())
     }
 
-    fn module_view(&self, module: &Registered) -> Result<ProjectModuleView, String> {
+    fn module_view(&self, module: &Registered) -> Result<ProjectModuleView, Text> {
         let slot = self.with_settings(|store| store.read(module))?;
         Ok(ProjectModuleView {
             project_id: self.id().to_owned(),
@@ -271,7 +264,7 @@ impl ProjectContext {
         &self,
         module: &Registered,
         value: Value,
-    ) -> Result<ProjectModuleView, String> {
+    ) -> Result<ProjectModuleView, Text> {
         Ok(ProjectModuleView {
             project_id: self.id().to_owned(),
             value: self.with_settings(|store| store.write(module, value))?,
@@ -285,22 +278,22 @@ impl ProjectContext {
     pub fn update_settings<T: ModuleSettings>(
         &self,
         change: impl FnOnce(&mut T),
-    ) -> Result<T, String> {
+    ) -> Result<T, Text> {
         let module = Registered::of::<T>();
         self.with_settings(|store| {
             let mut next: T = typed(store.read(&module)?.stored)?.unwrap_or_default();
             change(&mut next);
-            let value = serde_json::to_value(&next).map_err(|e| e.to_string())?;
+            let value = serde_json::to_value(&next).map_err(plain)?;
             store.write(&module, value)?;
             Ok(next)
         })
     }
 
-    pub fn clear_settings<T: ModuleSettings>(&self) -> Result<(), String> {
+    pub fn clear_settings<T: ModuleSettings>(&self) -> Result<(), Text> {
         self.with_settings(|store| store.clear(&Registered::of::<T>()))
     }
 
-    pub fn effective<T: ModuleSettings>(&self, preferences: &Preferences) -> Result<T, String> {
+    pub fn effective<T: ModuleSettings>(&self, preferences: &Preferences) -> Result<T, Text> {
         Ok(match self.stored::<T>()? {
             Some(value) => value,
             None => preferences.module::<T>(),
@@ -313,20 +306,19 @@ impl ProjectContext {
 pub struct ProjectModuleView {
     project_id: String,
     value: Value,
-    problem: Option<String>,
+    problem: Option<Text>,
 }
 
 fn current_view(
     preferences: &Preferences,
     projects: &Projects,
     module: &str,
-) -> Result<ProjectModuleView, String> {
+) -> Result<ProjectModuleView, Text> {
     let module = preferences.project_registered(module)?;
-    let current = projects.current().ok_or(NO_PROJECT)?;
-    projects
-        .context(&current.id)
-        .map_err(|e| e.to_string())?
-        .module_view(module)
+    let current = projects
+        .current()
+        .ok_or_else(|| text!("settings.noProject"))?;
+    projects.context(&current.id)?.module_view(module)
 }
 
 fn save_view(
@@ -335,11 +327,10 @@ fn save_view(
     project_id: &str,
     module: &str,
     value: Value,
-) -> Result<ProjectModuleView, String> {
+) -> Result<ProjectModuleView, Text> {
     let module = preferences.project_registered(module)?;
     projects
-        .context(project_id)
-        .map_err(|e| e.to_string())?
+        .context(project_id)?
         .set_module_value(module, value)
 }
 
@@ -348,7 +339,7 @@ pub fn project_settings_get(
     module: String,
     preferences: State<'_, Preferences>,
     projects: State<'_, Projects>,
-) -> Result<ProjectModuleView, String> {
+) -> Result<ProjectModuleView, Text> {
     current_view(&preferences, &projects, &module)
 }
 
@@ -359,7 +350,7 @@ pub fn project_settings_set(
     value: Value,
     preferences: State<'_, Preferences>,
     projects: State<'_, Projects>,
-) -> Result<ProjectModuleView, String> {
+) -> Result<ProjectModuleView, Text> {
     save_view(&preferences, &projects, &project_id, &module, value)
 }
 

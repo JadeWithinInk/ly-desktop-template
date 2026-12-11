@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use std::collections::HashSet;
 use tauri::{Runtime, Wry, ipc::Invoke};
 
@@ -44,7 +45,7 @@ pub(crate) use commands;
 pub fn handler<R: Runtime>(
     framework: Commands<R>,
     product: Commands<R>,
-) -> Result<impl Fn(Invoke<R>) -> bool + Send + Sync + 'static, String> {
+) -> Result<impl Fn(Invoke<R>) -> bool + Send + Sync + 'static, Text> {
     let mut seen = HashSet::new();
     let mut duplicated: Vec<_> = framework
         .names
@@ -55,7 +56,7 @@ pub fn handler<R: Runtime>(
         .collect();
     if !duplicated.is_empty() {
         duplicated.dedup();
-        return Err(format!("命令重复注册：{}", duplicated.join("、")));
+        return Err(text!("commands.duplicated", names = duplicated.join(", ")));
     }
     let routed: HashSet<&'static str> = product.names.into_iter().collect();
     let (framework, product) = (framework.handler, product.handler);
@@ -67,11 +68,11 @@ pub fn handler<R: Runtime>(
                 command,
                 "辅助窗口调用了未允许的命令"
             );
-            let message = format!(
-                "窗口 {} 不能调用命令 {command}",
-                invoke.message.webview_ref().label()
-            );
-            invoke.resolver.reject(message);
+            invoke.resolver.reject(text!(
+                "commands.denied",
+                window = invoke.message.webview_ref().label(),
+                command = command
+            ));
             return true;
         }
         if routed.contains(invoke.message.command()) {
@@ -186,7 +187,11 @@ mod tests {
             },
         )
         .unwrap_err();
-        assert!(error.to_string().contains("不能调用命令 alpha"), "{error}");
+        let error: Text = serde_json::from_value(error).unwrap();
+        assert_eq!(
+            error,
+            text!("commands.denied", window = "aux-note-1", command = "alpha")
+        );
     }
 
     #[test]
@@ -201,7 +206,7 @@ mod tests {
         let error = handler::<MockRuntime>(commands![alpha, beta], commands![nested::alpha])
             .err()
             .unwrap();
-        assert_eq!(error, "命令重复注册：alpha");
+        assert_eq!(error.to_string(), "命令重复注册：alpha");
         let repeated = Commands::new(
             &["alpha", "nested :: alpha"],
             tauri::generate_handler![alpha],
@@ -209,6 +214,6 @@ mod tests {
         let error = handler::<MockRuntime>(repeated, commands![beta])
             .err()
             .unwrap();
-        assert_eq!(error, "命令重复注册：alpha");
+        assert_eq!(error.to_string(), "命令重复注册：alpha");
     }
 }

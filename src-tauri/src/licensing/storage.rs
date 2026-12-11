@@ -6,6 +6,8 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+use crate::i18n::{Text, text};
+
 pub struct Store {
     root: PathBuf,
     _lease: File,
@@ -14,14 +16,14 @@ pub struct Store {
 impl Store {
     pub fn open_or_initialize(
         root: PathBuf,
-        initialize: impl FnOnce(&Store) -> Result<(), String>,
-    ) -> Result<Self, String> {
-        fs::create_dir_all(&root).map_err(|_| "不能创建授权安全存储目录")?;
+        initialize: impl FnOnce(&Store) -> Result<(), Text>,
+    ) -> Result<Self, Text> {
+        fs::create_dir_all(&root).map_err(|_| text!("licensing.dirCreateFailed"))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
-                .map_err(|_| "无法限制授权目录权限")?;
+                .map_err(|_| text!("licensing.dirPermissionFailed"))?;
         }
         ensure_directory(&root)?;
         let lease = secure_options()
@@ -30,10 +32,10 @@ impl Store {
             .create(true)
             .truncate(false)
             .open(root.join("instance.lock"))
-            .map_err(|_| "无法打开授权进程锁")?;
+            .map_err(|_| text!("licensing.lockOpenFailed"))?;
         lease
             .try_lock()
-            .map_err(|_| "授权存储正在被另一个应用进程使用")?;
+            .map_err(|_| text!("licensing.storageInUse"))?;
         let mut store = Self {
             root,
             _lease: lease,
@@ -53,9 +55,9 @@ impl Store {
         let staging = store.root.join(".initializing");
         if present(&staging)? {
             ensure_directory(&staging)?;
-            fs::remove_dir_all(&staging).map_err(|_| "无法清理未提交的授权暂存目录")?;
+            fs::remove_dir_all(&staging).map_err(|_| text!("licensing.stagingCleanupFailed"))?;
         }
-        fs::create_dir(&staging).map_err(|_| "无法创建授权暂存目录")?;
+        fs::create_dir(&staging).map_err(|_| text!("licensing.stagingCreateFailed"))?;
         store.root = staging;
         initialize(&store)?;
         publish(&store.root, &live)?;
@@ -63,30 +65,31 @@ impl Store {
         Ok(store)
     }
 
-    pub fn read<T: DeserializeOwned>(&self, name: &str) -> Result<T, String> {
+    pub fn read<T: DeserializeOwned>(&self, name: &str) -> Result<T, Text> {
         let path = self.root.join(name);
         if fs::symlink_metadata(&path)
-            .map_err(|_| "授权保护文件缺失")?
+            .map_err(|_| text!("licensing.fileMissing"))?
             .file_type()
             .is_symlink()
         {
-            return Err("授权保护文件不能是链接".into());
+            return Err(text!("licensing.fileIsLink"));
         }
         let mut bytes = Vec::new();
         File::open(&path)
-            .map_err(|_| "无法读取授权保护文件")?
+            .map_err(|_| text!("licensing.fileReadFailed"))?
             .take(1024 * 1024 + 1)
             .read_to_end(&mut bytes)
-            .map_err(|_| "无法读取授权保护文件")?;
+            .map_err(|_| text!("licensing.fileReadFailed"))?;
         if bytes.len() > 1024 * 1024 {
-            return Err("授权保护文件过大".into());
+            return Err(text!("licensing.fileTooLarge"));
         }
         let plain = Zeroizing::new(unprotect(&bytes)?);
-        serde_json::from_slice(&plain).map_err(|_| "授权保护文件内容损坏".into())
+        serde_json::from_slice(&plain).map_err(|_| text!("licensing.fileCorrupted"))
     }
 
-    pub fn write<T: Serialize>(&self, name: &str, value: &T) -> Result<(), String> {
-        let plain = Zeroizing::new(serde_json::to_vec(value).map_err(|_| "无法编码授权状态")?);
+    pub fn write<T: Serialize>(&self, name: &str, value: &T) -> Result<(), Text> {
+        let plain =
+            Zeroizing::new(serde_json::to_vec(value).map_err(|_| text!("licensing.encodeFailed"))?);
         let bytes = protect(&plain)?;
         let pending = self
             .root
@@ -97,16 +100,16 @@ impl Store {
                 .write(true)
                 .create_new(true)
                 .open(&pending)
-                .map_err(|_| "无法写入授权保护文件")?;
+                .map_err(|_| text!("licensing.fileWriteFailed"))?;
             file.write_all(&bytes)
                 .and_then(|_| file.sync_all())
-                .map_err(|_| "无法可靠保存授权保护文件")?;
+                .map_err(|_| text!("licensing.fileSaveFailed"))?;
             drop(file);
             replace(&pending, &target)?;
             #[cfg(unix)]
             File::open(&self.root)
                 .and_then(|file| file.sync_all())
-                .map_err(|_| "无法同步授权目录")?;
+                .map_err(|_| text!("licensing.dirSyncFailed"))?;
             Ok(())
         })();
         if result.is_err() {
@@ -116,31 +119,31 @@ impl Store {
     }
 }
 
-fn present(path: &Path) -> Result<bool, String> {
+fn present(path: &Path) -> Result<bool, Text> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(_) => Err("无法检查授权存储".into()),
+        Err(_) => Err(text!("licensing.storageCheckFailed")),
     }
 }
 
-fn ensure_directory(path: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(path).map_err(|_| "无法检查授权目录")?;
+fn ensure_directory(path: &Path) -> Result<(), Text> {
+    let meta = fs::symlink_metadata(path).map_err(|_| text!("licensing.dirCheckFailed"))?;
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
         if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return Err("授权目录不能是重解析点".into());
+            return Err(text!("licensing.dirIsReparsePoint"));
         }
     }
     if !meta.is_dir() || meta.file_type().is_symlink() {
-        return Err("授权目录类型无效".into());
+        return Err(text!("licensing.dirTypeInvalid"));
     }
     Ok(())
 }
 
-fn publish(source: &Path, target: &Path) -> Result<(), String> {
+fn publish(source: &Path, target: &Path) -> Result<(), Text> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Storage::FileSystem::MOVEFILE_WRITE_THROUGH;
@@ -148,10 +151,14 @@ fn publish(source: &Path, target: &Path) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
-        fs::rename(source, target).map_err(|_| "无法提交授权初始化")?;
-        File::open(target.parent().ok_or("授权目录缺少父目录")?)
-            .and_then(|dir| dir.sync_all())
-            .map_err(|_| "无法同步授权目录".into())
+        fs::rename(source, target).map_err(|_| text!("licensing.initCommitFailed"))?;
+        File::open(
+            target
+                .parent()
+                .ok_or_else(|| text!("licensing.dirParentMissing"))?,
+        )
+        .and_then(|dir| dir.sync_all())
+        .map_err(|_| text!("licensing.dirSyncFailed"))
     }
 }
 
@@ -168,7 +175,7 @@ fn secure_options() -> OpenOptions {
 }
 
 #[cfg(windows)]
-fn replace(source: &Path, target: &Path) -> Result<(), String> {
+fn replace(source: &Path, target: &Path) -> Result<(), Text> {
     use windows_sys::Win32::Storage::FileSystem::{
         MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
     };
@@ -180,25 +187,25 @@ fn replace(source: &Path, target: &Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn move_file(source: &Path, target: &Path, flags: u32) -> Result<(), String> {
+fn move_file(source: &Path, target: &Path, flags: u32) -> Result<(), Text> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
     let source: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
     let target: Vec<u16> = target.as_os_str().encode_wide().chain(Some(0)).collect();
     if unsafe { MoveFileExW(source.as_ptr(), target.as_ptr(), flags) } == 0 {
-        Err("无法原子替换授权保护文件".into())
+        Err(text!("licensing.replaceFailed"))
     } else {
         Ok(())
     }
 }
 
 #[cfg(not(windows))]
-fn replace(source: &Path, target: &Path) -> Result<(), String> {
-    fs::rename(source, target).map_err(|_| "无法原子替换授权保护文件".into())
+fn replace(source: &Path, target: &Path) -> Result<(), Text> {
+    fs::rename(source, target).map_err(|_| text!("licensing.replaceFailed"))
 }
 
 #[cfg(windows)]
-fn crypt(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
+fn crypt(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>, Text> {
     use windows_sys::Win32::{
         Foundation::LocalFree,
         Security::Cryptography::{
@@ -242,7 +249,7 @@ fn crypt(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
         }
     };
     if ok == 0 {
-        return Err("DPAPI 无法读取或保护授权状态，请使用原 Windows 账号并联系维护人员".into());
+        return Err(text!("licensing.dpapiFailed"));
     }
     let result =
         unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
@@ -255,19 +262,19 @@ fn crypt(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
     Ok(result)
 }
 #[cfg(windows)]
-fn protect(bytes: &[u8]) -> Result<Vec<u8>, String> {
+fn protect(bytes: &[u8]) -> Result<Vec<u8>, Text> {
     crypt(bytes, true)
 }
 #[cfg(windows)]
-fn unprotect(bytes: &[u8]) -> Result<Vec<u8>, String> {
+fn unprotect(bytes: &[u8]) -> Result<Vec<u8>, Text> {
     crypt(bytes, false)
 }
 
 #[cfg(not(windows))]
-fn protect(_bytes: &[u8]) -> Result<Vec<u8>, String> {
-    Err("当前发行版仅支持 Windows DPAPI 授权安全存储".into())
+fn protect(_bytes: &[u8]) -> Result<Vec<u8>, Text> {
+    Err(text!("licensing.dpapiUnsupported"))
 }
 #[cfg(not(windows))]
-fn unprotect(_bytes: &[u8]) -> Result<Vec<u8>, String> {
-    Err("当前发行版仅支持 Windows DPAPI 授权安全存储".into())
+fn unprotect(_bytes: &[u8]) -> Result<Vec<u8>, Text> {
+    Err(text!("licensing.dpapiUnsupported"))
 }

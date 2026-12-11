@@ -1,4 +1,5 @@
 use super::{PackageImport, Packages, Projects, Snapshot};
+use crate::i18n::Text;
 use std::io;
 use tauri::{AppHandle, Emitter, Runtime, State};
 use tokio::sync::broadcast::error::RecvError;
@@ -40,17 +41,17 @@ pub fn forward_changes<R: Runtime>(app: &AppHandle<R>, projects: &Projects) {
 async fn blocking<T: Send + 'static>(
     projects: &Projects,
     work: impl FnOnce(Projects) -> io::Result<T> + Send + 'static,
-) -> Result<T, String> {
+) -> Result<T, Text> {
     let projects = projects.clone();
     tauri::async_runtime::spawn_blocking(move || work(projects))
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+        .map_err(|e| Text::Raw(e.to_string()))?
+        .map_err(Text::from)
 }
 
 #[tauri::command]
-pub fn projects_list(state: State<'_, Projects>) -> Result<Snapshot, String> {
-    state.snapshot().map_err(|err| err.to_string())
+pub fn projects_list(state: State<'_, Projects>) -> Result<Snapshot, Text> {
+    state.snapshot().map_err(Text::from)
 }
 
 #[tauri::command]
@@ -58,12 +59,12 @@ pub async fn projects_create(
     state: State<'_, Projects>,
     name: String,
     description: String,
-) -> Result<Snapshot, String> {
+) -> Result<Snapshot, Text> {
     blocking(&state, move |p| p.create(name, description)).await
 }
 
 #[tauri::command]
-pub async fn projects_switch(state: State<'_, Projects>, id: String) -> Result<Snapshot, String> {
+pub async fn projects_switch(state: State<'_, Projects>, id: String) -> Result<Snapshot, Text> {
     blocking(&state, move |p| p.switch(&id)).await
 }
 
@@ -73,7 +74,7 @@ pub async fn projects_rename(
     id: String,
     name: String,
     description: String,
-) -> Result<Snapshot, String> {
+) -> Result<Snapshot, Text> {
     blocking(&state, move |p| p.rename(&id, name, description)).await
 }
 
@@ -84,7 +85,7 @@ pub async fn projects_delete(
     window: tauri::WebviewWindow,
     state: State<'_, Projects>,
     id: String,
-) -> Result<Snapshot, String> {
+) -> Result<Snapshot, Text> {
     crate::windowing::ensure_project_saved(&app, &id, window.label())?;
     blocking(&state, move |p| p.delete(&id)).await
 }
@@ -94,7 +95,7 @@ pub async fn projects_copy(
     state: State<'_, Projects>,
     id: String,
     name: String,
-) -> Result<Snapshot, String> {
+) -> Result<Snapshot, Text> {
     blocking(&state, move |p| p.copy(&id, name)).await
 }
 
@@ -103,16 +104,16 @@ pub async fn projects_import(
     state: State<'_, Projects>,
     packages: State<'_, Packages>,
     window: tauri::WebviewWindow,
-) -> Result<Snapshot, String> {
+) -> Result<Snapshot, Text> {
     let kind = packages.kind();
     let selected = rfd::AsyncFileDialog::new()
         .set_parent(&window)
-        .add_filter(&kind.description, &[&kind.extension])
+        .add_filter(kind.description.localized(), &[&kind.extension])
         .pick_file()
         .await;
     match selected {
         Some(path) => blocking(&state, move |p| p.import(path.path())).await,
-        None => state.snapshot().map_err(|e| e.to_string()),
+        None => state.snapshot().map_err(Text::from),
     }
 }
 
@@ -122,11 +123,11 @@ pub async fn projects_export(
     packages: State<'_, Packages>,
     window: tauri::WebviewWindow,
     id: String,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, Text> {
     let kind = packages.kind();
     let path = rfd::AsyncFileDialog::new()
         .set_parent(&window)
-        .add_filter(&kind.description, &[&kind.extension])
+        .add_filter(kind.description.localized(), &[&kind.extension])
         .set_file_name(kind.file_name(&format!("project-{id}")))
         .save_file()
         .await;

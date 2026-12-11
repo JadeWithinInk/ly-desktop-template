@@ -73,6 +73,7 @@ fn previous(path: &Path) -> Option<PreviousRun> {
 }
 
 fn write(path: &Path, record: &Record) -> io::Result<()> {
+    // i18n-exempt 运行标记写入失败只记录在日志中
     fs::create_dir_all(path.parent().ok_or_else(|| io::Error::other("缺少目录"))?)?;
     atomic_file(path, |file| file.write_all(&serde_json::to_vec(record)?))
 }

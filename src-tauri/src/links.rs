@@ -1,6 +1,7 @@
 //! 协议链接：`<scheme>://<动作>?<参数>`。链接来自启动参数，是不可信输入：
 //! 严格解析，只接受登记过的动作与参数，其余忽略并写入日志。默认没有登记任何动作。
 
+use crate::i18n::{Text, text};
 use crate::window_state::MAIN;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -59,7 +60,7 @@ pub struct Link {
     pub params: Params,
 }
 
-type Handler = Arc<dyn Fn(&AppHandle, &Link) -> Result<(), String> + Send + Sync>;
+type Handler = Arc<dyn Fn(&AppHandle, &Link) -> Result<(), Text> + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Param {
@@ -90,7 +91,7 @@ impl LinkAction {
     /// 由 Rust 处理的动作。处理函数在启动或收到转交时调用，返回的错误写入日志。
     pub fn handle(
         name: &str,
-        handler: impl Fn(&AppHandle, &Link) -> Result<(), String> + Send + Sync + 'static,
+        handler: impl Fn(&AppHandle, &Link) -> Result<(), Text> + Send + Sync + 'static,
     ) -> Self {
         Self {
             name: name.into(),
@@ -119,6 +120,7 @@ impl LinkAction {
         self
     }
 
+    // i18n-exempt 链接被拒绝的原因只写入日志
     fn check(&self, params: &Params) -> Result<(), String> {
         for (key, value) in params {
             let param = self
@@ -180,6 +182,7 @@ fn preview(raw: &str) -> String {
 }
 
 /// 按语法解析链接，不检查动作是否登记。不是本应用 scheme 的参数返回 `Ok(None)`。
+// i18n-exempt 链接被拒绝的原因只写入日志
 pub fn parse(scheme: &str, raw: &str) -> Result<Option<Link>, String> {
     let prefix = format!("{scheme}:");
     let ours = raw
@@ -242,7 +245,7 @@ pub struct Links(Arc<Inner>);
 impl Links {
     /// 从编译时内嵌的 `tauri.conf.json` 读取 `plugins.deep-link.desktop` 的第一个 scheme。
     /// 未配置时协议链接关闭，启动参数中的链接全部忽略。
-    pub fn from_config(config: &tauri::Config) -> Result<Self, String> {
+    pub fn from_config(config: &tauri::Config) -> Result<Self, Text> {
         let desktop = config
             .plugins
             .0
@@ -263,9 +266,7 @@ impl Links {
         if let Some(scheme) = &scheme
             && !valid_scheme(scheme)
         {
-            return Err(format!(
-                "tauri.conf.json 的 plugins.deep-link 中的 scheme 无效：{scheme}"
-            ));
+            return Err(text!("links.schemeInvalid", scheme = scheme));
         }
         Ok(Self(Arc::new(Inner {
             scheme,
@@ -301,24 +302,26 @@ impl Links {
 
     /// 登记允许的动作。名称无效或重复时返回错误。
     #[allow(dead_code)]
-    pub fn register(&self, action: LinkAction) -> Result<(), String> {
+    pub fn register(&self, action: LinkAction) -> Result<(), Text> {
         if !valid_name(&action.name) {
-            return Err(format!("协议链接动作名无效：{}", action.name));
+            return Err(text!("links.actionInvalid", name = &action.name));
         }
         if let Some(param) = action.params.iter().find(|p| !valid_param(&p.name)) {
-            return Err(format!(
-                "协议链接动作 {} 的参数名无效：{}",
-                action.name, param.name
+            return Err(text!(
+                "links.paramInvalid",
+                action = &action.name,
+                name = &param.name
             ));
         }
         let mut actions = self.actions();
         if actions.iter().any(|a| a.name == action.name) {
-            return Err(format!("协议链接动作重复登记：{}", action.name));
+            return Err(text!("links.actionDuplicated", name = &action.name));
         }
         actions.push(action);
         Ok(())
     }
 
+    // i18n-exempt 链接被拒绝的原因只写入日志
     fn accept(&self, raw: &str) -> Result<Option<Accepted>, String> {
         let Some(scheme) = self.scheme() else {
             return Ok(None);

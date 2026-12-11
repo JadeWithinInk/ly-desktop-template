@@ -119,7 +119,11 @@ try {
     if (changes.length) {
       for (const { relative } of changes) console.log(relative);
       if (values["dry-run"]) console.log("预览完成。");
-      else { apply(changes); console.log("产品初始化完成。"); }
+      else {
+        apply(changes);
+        console.log("产品初始化完成。");
+        console.log("提示：LICENSE 仍是模板的版权声明，请替换为产品自己的许可证与版权人；CHANGELOG.md 记录的是模板的版本，请删除后在首次发版时用 pnpm changelog 重新生成。见 docs/initialization.md。");
+      }
     } else console.log("配置与目标一致。");
   }
 } catch (error) {

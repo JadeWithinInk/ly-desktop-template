@@ -22,7 +22,7 @@ export function ExampleModuleSettings() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
-  const { t } = useI18n();
+  const { t, text } = useI18n();
   function accept(next: ModuleSettings<ExampleSettings>) {
     setSaved(next);
     setPageSize(next.value.pageSize);
@@ -73,7 +73,7 @@ export function ExampleModuleSettings() {
           onValueChange={setPageSize}
           disabled={!saved || saving}
         />
-        {saved?.problem && <Alert tone="warn">{saved.problem}</Alert>}
+        {saved?.problem && <Alert tone="warn">{text(saved.problem)}</Alert>}
         <Failure
           text={error}
           retry={!saved ? () => setRetry((n) => n + 1) : undefined}
@@ -109,7 +109,7 @@ export function ExampleProjectSettingsForm({
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
   const mounted = useRef(true);
-  const { t } = useI18n();
+  const { t, text } = useI18n();
   function accept(next: ProjectModuleSettings<ExampleProjectSettings>) {
     setSaved(next);
     setTitle(next.value.reportTitle);
@@ -160,7 +160,7 @@ export function ExampleProjectSettingsForm({
         onChange={(e) => setTitle(e.target.value)}
         disabled={!saved || saving}
       />
-      {saved?.problem && <Alert tone="warn">{saved.problem}</Alert>}
+      {saved?.problem && <Alert tone="warn">{text(saved.problem)}</Alert>}
       <Failure
         text={error}
         retry={!saved ? () => setRetry((n) => n + 1) : undefined}

@@ -40,6 +40,7 @@ const iconPaths = ICON_FILES.map(([file]) => file);
 const PRODUCT_AREA = ["src/product/", "src-tauri/src/product/"];
 const inProductArea = (file) =>
   PRODUCT_AREA.some((dir) => file.startsWith(dir));
+const PRODUCT_OWNED = ["LICENSE", "CHANGELOG.md"];
 
 function run(cwd, args) {
   const child = spawnSync("git", args, {
@@ -294,6 +295,7 @@ function report(git, { base, target, ref, onboarding, identity }) {
     else if (LOCK_FILES.includes(file))
       note = "锁文件，冲突时取模板版本后重新生成";
     else if (mine === "D" && status === "M") note = "产品已删除，保留删除";
+    else if (PRODUCT_OWNED.includes(file)) note = "产品自有文件，保留产品版本";
     else if (inProductArea(file)) note = "产品区，保留产品版本";
     else if (status === "D") note = "模板已删除";
     console.log(`  模板 ${status} / 产品 ${mine}  ${file}  —— ${note}`);
@@ -333,6 +335,7 @@ function resolveConflicts(git, root, { identity, icon, mergeBase }) {
     regenerate: [],
     keptIcons: [],
     keptProduct: [],
+    keptOwned: [],
     remaining: [],
   };
   const temp = mkdtempSync(path.join(tmpdir(), "ly-template-sync-"));
@@ -343,10 +346,13 @@ function resolveConflicts(git, root, { identity, icon, mergeBase }) {
         result.keptDeleted.push(file);
         continue;
       }
-      if (inProductArea(file) && stages[2]) {
+      if ((inProductArea(file) || PRODUCT_OWNED.includes(file)) && stages[2]) {
         git("checkout", "--ours", "--", file);
         git("add", "--", file);
-        result.keptProduct.push(file);
+        (PRODUCT_OWNED.includes(file)
+          ? result.keptOwned
+          : result.keptProduct
+        ).push(file);
         continue;
       }
       if (
@@ -419,6 +425,22 @@ function resolveConflicts(git, root, { identity, icon, mergeBase }) {
     rmSync(temp, { recursive: true, force: true });
   }
   return result;
+}
+
+// 许可证与更新日志属于产品自己，模板对它们的改动一律不带入，模板新增时也不加入。
+function keepProductOwned(git, mergeBase, result) {
+  const blob = (spec) =>
+    git.try("rev-parse", "-q", "--verify", spec).stdout.trim();
+  for (const file of git
+    .lines("diff", "--name-only", "--no-renames", mergeBase, "MERGE_HEAD")
+    .filter((f) => PRODUCT_OWNED.includes(f))) {
+    const mine = blob(`HEAD:${file}`);
+    const current = blob(`:0:${file}`);
+    if (current === mine) continue;
+    if (mine) git("checkout", "HEAD", "--", file);
+    else git("rm", "-q", "-f", "--", file);
+    result.keptOwned.push(file);
+  }
 }
 
 // 产品改过的产品区文件以产品为准，模板对它们的修改只作参考，即使文本能自动合并。
@@ -551,6 +573,7 @@ function sync(values) {
   const mergeBase = git.line("merge-base", "HEAD", "MERGE_HEAD");
   const result = resolveConflicts(git, root, { identity, icon, mergeBase });
   const addedToProduct = keepProductArea(git, mergeBase, result);
+  keepProductOwned(git, mergeBase, result);
   const corrected = realignIdentity(git, root, identity);
   const record = lineageRecord(lineage, identity, icon, {
     repository: url,
@@ -577,6 +600,7 @@ function sync(values) {
     console.log(
       `  模板对它们的改动可用 git diff ${short(mergeBase)} ${short(target)} -- <文件> 查看，按需移植`,
     );
+  list("许可证与更新日志属于产品，不带入模板的改动：", result.keptOwned);
   list("模板新增的产品区文件，按需保留或删除：", addedToProduct);
   list("锁文件冲突，已暂取模板版本，需要重新生成：", result.regenerate);
 

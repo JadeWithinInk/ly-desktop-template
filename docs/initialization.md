@@ -14,6 +14,13 @@ node scripts/init-product.mjs --name "质量检查" --package qa-inspector --ide
 
 已投用产品应保留其应用标识。更换标识后应用会从新的数据目录启动；业务项目可通过导出与导入迁移。项目包扩展名同样应保持不变，否则用户手中的旧项目包不再关联到应用，导入对话框也不再列出它们。协议链接 scheme 也应保持不变，否则已发出的旧链接无法再唤起应用。授权产品 UUID、在线更新源及公钥由产品维护者分别配置，见[授权接入](licensing.md)、[在线更新](updating.md)与[发版](releasing.md)。初始化脚本不改动 `updater.json`，更新源地址取决于产品仓库，在首次发版前配置。
 
+初始化脚本不改写 `LICENSE`，也不清理模板的 `CHANGELOG.md`，完成后会打印提示。模板的 `LICENSE` 是 JadeWithinInk 的专有版权声明，只对模板仓库有效；产品初始化后应：
+
+- 把 `LICENSE` 替换为产品自己的许可证，版权人改为产品的所有者，并同步修改 `package.json` 的 `license` 与 `src-tauri/Cargo.toml` 的 `license`（`package.json` 无许可证时写 `UNLICENSED`）。依赖审计对 `publish = false` 的包不检查许可证，见 [deny.toml](../deny.toml)。
+- 删除模板的 `CHANGELOG.md`，或只保留文件头；产品第一次发版时运行 `pnpm changelog <版本号>`，见[发版](releasing.md#更新日志)。模板的更新日志记录的是模板自己的版本，不是产品的。
+
+这两个文件属于[产品自有文件](template-sync.md#框架区与产品区)，之后同步模板时不会被模板覆盖。
+
 初始化后在产品区开发：产品模块、页面、设置、命令和文案都在 `src-tauri/src/product/` 与 `src/product/` 中登记，入口是 [product/mod.rs](../src-tauri/src/product/mod.rs) 与 [pages.tsx](../src/product/pages.tsx)，见[产品入口](product.md)。不需要的示例模块在这两个目录内删除。
 
 派生后模板仍会修复缺陷、增加能力。按[跟进模板更新](template-sync.md)用 `pnpm sync-template` 合并，日常开发不改其中列出的框架区文件，以减少同步冲突。

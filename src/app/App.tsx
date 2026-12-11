@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Alert, Card, EmptyState, Text } from "qing-steel";
-import { AppWindow } from "lucide-react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { Alert, Text } from "qing-steel";
 import {
   createHashRouter,
   Navigate,
@@ -18,25 +16,43 @@ import { ActionLink } from "./common";
 import { modules } from "../product/pages";
 import { PackageImports } from "./PackageImports";
 import { LinkHandler } from "./links";
-import {
-  mainWindow,
-  projectParam,
-  windowLabel,
-  windowPages,
-  windowParams,
-} from "./windows";
+import { mainWindow, windowLabel } from "./windows";
+import { AuxiliaryApp } from "./AuxiliaryApp";
 import { CrashPrompt } from "../pages/DiagnosticsUpload";
 import { RecoveryNotice } from "./recovery";
 import { desktop } from "../desktop";
-import { I18nProvider, useI18n } from "../i18n";
+import { I18nProvider, rememberedLanguage, useI18n } from "../i18n";
 import { Sidebar } from "../layout/Sidebar";
 import { Frame } from "../layout/Frame";
 import { ErrorBoundary } from "../layout/ErrorBoundary";
 import { TaskCenter } from "../layout/TaskCenter";
 import { ProjectsPage } from "../pages/ProjectsPage";
-import { SettingsPage } from "../pages/SettingsPage";
-import { LicensePage } from "../pages/LicensePage";
-import { AboutPage } from "../pages/AboutPage";
+import {
+  lazyPage,
+  PageFallback,
+  prefetchWhenIdle,
+  type LazyPage,
+} from "./lazy";
+
+const SettingsPage = lazyPage(() =>
+  import("../pages/SettingsPage").then((m) => m.SettingsPage),
+);
+const LicensePage = lazyPage(() =>
+  import("../pages/LicensePage").then((m) => m.LicensePage),
+);
+const AboutPage = lazyPage(() =>
+  import("../pages/AboutPage").then((m) => m.AboutPage),
+);
+const productPages = modules.map((module) => ({
+  path: module.path,
+  Page: module.load ? lazyPage(module.load) : module.page,
+}));
+const prefetched = [
+  ...productPages.map(({ Page }) => Page),
+  SettingsPage,
+  AboutPage,
+  LicensePage,
+].filter((page): page is LazyPage => "preload" in page);
 
 function Home() {
   const { projects, active } = useApp();
@@ -56,7 +72,7 @@ function Home() {
 }
 function Messages() {
   const { license, update, settings } = useApp();
-  const { t } = useI18n();
+  const { t, text } = useI18n();
   const { pathname } = useLocation();
   const [dismissedUpdate, dismiss] = useState<string>();
   const state = license.value?.state;
@@ -91,7 +107,7 @@ function Messages() {
               <ActionLink to="/license">{t("shell.viewLicense")}</ActionLink>
             }
           >
-            {license.value?.message}
+            {license.value && text(license.value.message)}
           </Alert>
         )}
       {update.value?.status === "available" &&
@@ -113,6 +129,7 @@ function Messages() {
 function Shell() {
   const location = useLocation();
   const contentRef = useRef<HTMLElement>(null);
+  useEffect(() => prefetchWhenIdle(prefetched), []);
   return (
     <Frame>
       <LeavePageGuard />
@@ -127,17 +144,19 @@ function Shell() {
             <CrashPrompt />
             <RecoveryNotice />
             <ErrorBoundary key={location.pathname}>
-              <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/projects" element={<ProjectsPage />} />
-                {modules.map(({ path, page: Page }) => (
-                  <Route key={path} path={path} element={<Page />} />
-                ))}
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/license" element={<LicensePage />} />
-                <Route path="/about" element={<AboutPage />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
+              <Suspense fallback={<PageFallback />}>
+                <Routes>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/projects" element={<ProjectsPage />} />
+                  {productPages.map(({ path, Page }) => (
+                    <Route key={path} path={path} element={<Page />} />
+                  ))}
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/license" element={<LicensePage />} />
+                  <Route path="/about" element={<AboutPage />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </Suspense>
             </ErrorBoundary>
           </div>
         </main>
@@ -151,86 +170,11 @@ function Router() {
   );
   return <RouterProvider router={router} />;
 }
-function MissingWindow({ message }: { message: string }) {
+function MainApp() {
+  const [language, setLanguage] = useState(rememberedLanguage);
   return (
-    <Card>
-      <EmptyState icon={<AppWindow />} title={message} />
-    </Card>
-  );
-}
-
-function AuxiliaryShell() {
-  const location = useLocation();
-  const { t } = useI18n();
-  const { projects, active } = useApp();
-  const entry = windowPages.find((w) => w.path === location.pathname);
-  const params = windowParams(location.search);
-  const bound = params[projectParam] !== undefined;
-  const [title, setTitle] = useState(document.title);
-  useEffect(() => {
-    if (!desktop) return;
-    let live = true;
-    getCurrentWindow()
-      .title()
-      .then((text) => {
-        if (live) setTitle(text.replace(/^\*/, ""));
-      })
-      .catch((e) => console.error(e));
-    return () => {
-      live = false;
-    };
-  }, []);
-  let content;
-  if (!entry) content = <MissingWindow message={t("window.unknown")} />;
-  else if (bound && projects.value && !active)
-    content = <MissingWindow message={t("window.projectGone")} />;
-  else if (bound && !active) content = null;
-  else content = <entry.page />;
-  return (
-    <Frame title={title}>
-      <main id="main-content" className="main-content">
-        <div className="page-content">
-          <RecoveryNotice />
-          <ErrorBoundary key={location.pathname}>{content}</ErrorBoundary>
-        </div>
-      </main>
-    </Frame>
-  );
-}
-
-function AuxiliaryRouter() {
-  const [router] = useState(() =>
-    createHashRouter([{ path: "*", element: <AuxiliaryShell /> }]),
-  );
-  return <RouterProvider router={router} />;
-}
-
-// 辅助窗口：只渲染所属类型登记的页面，没有侧栏和主窗口的提示；绑定项目时以该项目为当前项目
-function AuxiliaryApp() {
-  const [project] = useState(() => {
-    const search = window.location.hash.split("?")[1] ?? "";
-    return windowParams(search)[projectParam];
-  });
-  return (
-    <I18nProvider>
-      <AppProvider auxiliary project={project}>
-        <TasksProvider>
-          <ShortcutsProvider>
-            <UnsavedProvider>
-              <AuxiliaryRouter />
-            </UnsavedProvider>
-          </ShortcutsProvider>
-        </TasksProvider>
-      </AppProvider>
-    </I18nProvider>
-  );
-}
-
-export default function App() {
-  if (windowLabel() !== mainWindow) return <AuxiliaryApp />;
-  return (
-    <I18nProvider>
-      <AppProvider>
+    <I18nProvider locale={language === "system" ? undefined : language}>
+      <AppProvider onLanguage={setLanguage}>
         <TasksProvider>
           <ShortcutsProvider>
             <UnsavedProvider>
@@ -241,4 +185,8 @@ export default function App() {
       </AppProvider>
     </I18nProvider>
   );
+}
+
+export default function App() {
+  return windowLabel() === mainWindow ? <MainApp /> : <AuxiliaryApp />;
 }

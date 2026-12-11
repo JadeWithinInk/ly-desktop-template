@@ -1,11 +1,12 @@
 # 应用设置与迁移
 
-应用资料目录下的 `settings.json` 保存用户级设置：框架自己的主题、MCP 启停与端口、[更新通道](updating.md#更新通道)、[异常退出后自动发送诊断包](diagnostics.md#用户同意)，以及各业务模块在 `modules.<模块名>` 下的设置。所有读写经过同一把锁，写入先落到同目录的临时文件再替换原文件。随项目复制和导出的选项写成[项目级设置](#项目级设置)，保存在项目的 `portable/settings.json`；项目自己的资源文件放在 `portable/<模块名>/`，见[项目文件与迁移](projects.md)。
+应用资料目录下的 `settings.json` 保存用户级设置：框架自己的主题、界面语言、MCP 启停与端口、[更新通道](updating.md#更新通道)、[异常退出后自动发送诊断包](diagnostics.md#用户同意)，以及各业务模块在 `modules.<模块名>` 下的设置。所有读写经过同一把锁，写入先落到同目录的临时文件再替换原文件。随项目复制和导出的选项写成[项目级设置](#项目级设置)，保存在项目的 `portable/settings.json`；项目自己的资源文件放在 `portable/<模块名>/`，见[项目文件与迁移](projects.md)。
 
 ```json
 {
   "schema": 2,
   "theme": "system",
+  "language": "system",
   "mcpEnabled": false,
   "mcpPort": 8765,
   "diagnosticsAutoSend": false,
@@ -16,13 +17,15 @@
 }
 ```
 
+`language` 是界面语言：`"system"`（跟随系统）、`"zh-CN"` 或 `"en-US"`，由设置页“外观”中的“界面语言”经 `set_language` 命令保存，见[界面文案与多语言](i18n.md#语言选择)。
+
 `schema` 是框架字段的版本，每个模块的 `version` 是该模块自己的版本，两者各自递增。
 
 ## 添加模块设置
 
 模板自带的 [example_settings.rs](../src-tauri/src/product/example_settings.rs) 和设置页的“示例模块”卡片（[ExampleSettings.tsx](../src/product/ExampleSettings.tsx)）是一份可照抄的完整写法，派生产品替换为自己的模块后删除即可。以下注册都在产品区（`src-tauri/src/product/`、`src/product/`），框架文件不用改。
 
-1. 定义设置类型。`NAME` 是命名空间，使用小写字母、数字和连字符。`#[serde(default)]` 让缺失字段取默认值，以后增加字段不需要迁移。`validate` 返回的文字会原样显示给用户。
+1. 定义设置类型。`NAME` 是命名空间，使用小写字母、数字和连字符。`#[serde(default)]` 让缺失字段取默认值，以后增加字段不需要迁移。`validate` 返回 [`Text`](../src-tauri/src/i18n/mod.rs)，设置页按当前语言显示，消息写进 `product/messages/` 下的 `zh-CN.json` 与 `en-US.json`。
 
    ```rust
    #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,15 +42,17 @@
    impl ModuleSettings for ExampleSettings {
        const NAME: &'static str = "example";
 
-       fn validate(&self) -> Result<(), String> {
+       fn validate(&self) -> Result<(), Text> {
            if (10..=200).contains(&self.page_size) {
                Ok(())
            } else {
-               Err("每页条数范围为 10–200".into())
+               Err(text!("example.settings.pageSizeRange", min = 10, max = 200))
            }
        }
    }
    ```
+
+   `example.settings.pageSizeRange` 在两份消息表中分别写 `每页条数范围为 {min}–{max}` 与 `Items per page must be between {min} and {max}`。
 
 2. 在 [product/mod.rs](../src-tauri/src/product/mod.rs) 的 `settings` 中注册，框架打开设置时调用它。模块名无效或重复会阻止启动并提示。
 
@@ -92,7 +97,7 @@
 pub type Migration = fn(Value) -> Result<Value, String>;
 ```
 
-当前版本等于迁移函数的数量加一，因此加一级只需要写一个函数并追加到数组末尾。已发布的迁移函数保持原样，顺序即版本顺序。
+迁移函数的错误类型仍是 `String`，失败原因作为原文嵌入“迁移失败”的提示中；需要说明时用 `text!(...).localized()` 生成。当前版本等于迁移函数的数量加一，因此加一级只需要写一个函数并追加到数组末尾。已发布的迁移函数保持原样，顺序即版本顺序。
 
 框架字段的迁移链是 [settings.rs](../src-tauri/src/settings.rs) 中的 `MIGRATIONS`。第一级 `add_module_area` 把版本 1 的文件升级为带模块设置区的版本 2。下面的例子再加一级，得到版本 3：
 
@@ -100,7 +105,9 @@ pub type Migration = fn(Value) -> Result<Value, String>;
 const MIGRATIONS: &[Migration] = &[add_module_area, rename_mcp_port];
 
 fn rename_mcp_port(mut document: Value) -> Result<Value, String> {
-    let fields = document.as_object_mut().ok_or("设置内容应为对象")?;
+    let fields = document
+        .as_object_mut()
+        .ok_or_else(|| text!("settings.notObject").localized())?;
     if let Some(port) = fields.remove("mcpPort") {
         fields.insert("mcpListenPort".into(), port);
     }
@@ -117,7 +124,9 @@ impl ModuleSettings for ExampleSettings {
 }
 
 fn rows_to_page_size(mut data: Value) -> Result<Value, String> {
-    let fields = data.as_object_mut().ok_or("设置内容应为对象")?;
+    let fields = data
+        .as_object_mut()
+        .ok_or_else(|| text!("settings.notObject").localized())?;
     if let Some(rows) = fields.remove("rows") {
         fields.insert("pageSize".into(), rows);
     }

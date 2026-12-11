@@ -15,7 +15,7 @@ Rust 侧同样分两处登记，都用 [invoke.rs](../src-tauri/src/invoke.rs) �
 
 ## 新增一个业务命令
 
-1. 在产品模块中编写命令（例如 `src-tauri/src/product/recipes.rs`，在 [product/mod.rs](../src-tauri/src/product/mod.rs) 中声明 `mod recipes;`）。属性使用完整路径 `#[tauri::command]`，错误沿用 `Result<T, String>`。
+1. 在产品模块中编写命令（例如 `src-tauri/src/product/recipes.rs`，在 [product/mod.rs](../src-tauri/src/product/mod.rs) 中声明 `mod recipes;`）。属性使用完整路径 `#[tauri::command]`，错误类型用 [`Text`](../src-tauri/src/i18n/mod.rs)（`Result<T, Text>`），用 `text!("区域.键", 参数 = 值)` 构造，消息写进 `src-tauri/src/product/messages/` 下的 `zh-CN.json` 与 `en-US.json`，见[界面文案与多语言](i18n.md#rust产出可翻译的文案)。
 2. 在 [product/mod.rs](../src-tauri/src/product/mod.rs) 的 `commands![...]` 中登记。
 3. 在 [product/commands.ts](../src/product/commands.ts) 的 `ProductCommands` 中登记同名条目。
 4. 在页面中用 `call("命令名", 参数)` 调用，然后运行 `pnpm check:commands` 和 `pnpm typecheck`。
@@ -23,6 +23,8 @@ Rust 侧同样分两处登记，都用 [invoke.rs](../src-tauri/src/invoke.rs) �
 模板自身新增框架命令时改为登记在 `main.rs` 的 `commands()` 与 `commands.ts` 的 `FrameworkCommands`，派生产品不改这两处。
 
 ```rust
+use crate::i18n::{Text, text};
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recipe {
@@ -35,10 +37,15 @@ pub async fn recipe_save(
     state: tauri::State<'_, Recipes>,
     project_id: String,
     name: String,
-) -> Result<Recipe, String> {
-    state.save(&project_id, name).await
+) -> Result<Recipe, Text> {
+    if name.trim().is_empty() {
+        return Err(text!("recipes.nameRequired"));
+    }
+    state.save(&project_id, name).await.map_err(Text::from)
 }
 ```
+
+`recipes.nameRequired` 要同时写进两份消息表。内部错误是 `io::Error` 等类型时用 `Text::from` 转换，需要带参数的错误用 `map_err(|e| text!("recipes.saveFailed", error = e))`。
 
 ```rust
 pub fn commands() -> Commands {
@@ -65,7 +72,7 @@ const recipe = await call("recipe_save", { projectId, name });
 - 条目名与 Rust 函数名一致。
 - `args` 直接写成对象类型，键是 Rust 参数名的 camelCase 形式（`project_id` 对应 `projectId`）。命令声明 `rename_all = "snake_case"` 时保持原名。`State`、`AppHandle`、`Window`、`WebviewWindow` 等由 Tauri 注入的参数不登记。没有参数时省略 `args`。
 - `result` 写成功值序列化后的类型：`()` 写 `null`，`Option<T>` 写 `T | null`，结构体按 serde 输出的字段名书写（留意 `rename_all`、`rename` 与 `skip_serializing_if`）。产品命令返回值的类型定义放在产品区，例如 [product/types.ts](../src/product/types.ts)；框架命令的放在 [desktop.ts](../src/desktop.ts)。
-- 命令失败时 `call` 抛出 Rust 返回的错误文本，用 `errorText` 取出显示。
+- 命令失败时 `call` 抛出 Rust 返回的 `Text`（序列化为 `{ key, params }`，来自第三方库或系统的原文为字符串），用 `errorText` 按当前语言取出显示。返回给前端的结构体中用户可见的字段同样声明为 `Text`，前端类型写 `Text`，渲染时用 `useI18n().text(value)`。
 
 `pnpm dev:web` 的浏览器预览中没有桌面后端，调用前沿用 `desktop` 判断。
 

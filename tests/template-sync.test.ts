@@ -488,6 +488,62 @@ describe("模板同步", { timeout: 120_000 }, () => {
     expect(read(product, "src/product/added.ts")).toContain("c = 1");
   });
 
+  it("许可证与更新日志属于产品，不带入模板的改动与新增", () => {
+    createTemplate();
+    write(template, "LICENSE", "template license 1\n");
+    write(template, "CHANGELOG.md", "# 更新日志\n\n## 0.1.0\n");
+    write(template, "src/framework.ts", "export const version = 1;\n");
+    commit(template, "模板带许可证");
+    deriveProduct();
+    write(product, "LICENSE", "product license\n");
+    rmSync(path.join(product, "CHANGELOG.md"));
+    commit(product, "产品自己的许可证，删除模板更新日志");
+    edit(template, "LICENSE", () => "template license 2\n");
+    edit(template, "CHANGELOG.md", (t) => t + "\n## 0.2.0\n");
+    edit(template, "src/framework.ts", () => "export const version = 2;\n");
+    commit(template, "模板改动许可证与更新日志");
+
+    const result = sync();
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(read(product, "LICENSE")).toBe("product license\n");
+    expect(existsSync(path.join(product, "CHANGELOG.md"))).toBe(false);
+    expect(read(product, "src/framework.ts")).toContain("version = 2");
+    expect(git(product, "status", "--porcelain")).toBe("");
+  });
+
+  it("产品没有许可证与更新日志时，不加入模板新增的这两个文件", () => {
+    createTemplate();
+    deriveProduct();
+    write(template, "LICENSE", "template license\n");
+    write(template, "CHANGELOG.md", "# 更新日志\n");
+    write(template, "src/framework.ts", "export const version = 2;\n");
+    commit(template, "模板新增许可证与更新日志");
+
+    const result = sync();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/不带入模板的改动：\n\s+\S+\n\s+\S+\n/);
+    expect(existsSync(path.join(product, "LICENSE"))).toBe(false);
+    expect(existsSync(path.join(product, "CHANGELOG.md"))).toBe(false);
+    expect(read(product, "src/framework.ts")).toContain("version = 2");
+    expect(git(product, "status", "--porcelain")).toBe("");
+  });
+
+  it("产品改写的许可证与模板冲突时保留产品版本", () => {
+    createTemplate();
+    write(template, "LICENSE", "template license 1\n");
+    commit(template, "模板许可证");
+    deriveProduct();
+    write(product, "LICENSE", "product license\n");
+    commit(product, "产品许可证");
+    edit(template, "LICENSE", () => "template license 2\n");
+    commit(template, "模板改许可证");
+
+    const result = sync();
+    expect(result.status).toBe(0);
+    expect(read(product, "LICENSE")).toBe("product license\n");
+  });
+
   it("锁文件与普通冲突留待人工处理，不提交合并", () => {
     createTemplate();
     deriveProduct();

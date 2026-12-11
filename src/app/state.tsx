@@ -22,7 +22,14 @@ import {
   projectsChanged,
   settingsChanged,
 } from "../desktop";
-import { useI18n } from "../i18n";
+import {
+  isLocale,
+  loadLocale,
+  localeOf,
+  rememberLanguage,
+  useI18n,
+  type Language,
+} from "../i18n";
 
 const olderProjects = (next: Projects, current: Projects) =>
   next.revision < current.revision;
@@ -75,14 +82,21 @@ function useDesktopResource<K extends CommandWith<{ args: [] }>>(
   return { value, error, refresh, accept };
 }
 
+const ignoreLanguage = () => {};
+
 export type AppScope = {
   // 辅助窗口不检查授权和更新，这些提示只在主窗口显示
   auxiliary?: boolean;
   // 绑定项目的辅助窗口以该项目为当前项目，不跟随主窗口切换
   project?: string;
+  onLanguage?: (language: Language) => void;
 };
 
-function useDesktopState({ auxiliary = false, project }: AppScope) {
+function useDesktopState({
+  auxiliary = false,
+  project,
+  onLanguage = ignoreLanguage,
+}: AppScope) {
   const projects = useDesktopResource("projects_list", false, olderProjects);
   const settings = useDesktopResource("get_settings");
   const license = useDesktopResource(
@@ -157,6 +171,22 @@ function useDesktopState({ auxiliary = false, project }: AppScope) {
       desktop ? await call("set_theme", { theme: next }) : { theme: next },
     );
   }
+  const savedLanguage = settings.value?.language;
+  const language: Language =
+    savedLanguage && isLocale(savedLanguage) ? savedLanguage : "system";
+  useEffect(() => {
+    if (savedLanguage === undefined) return;
+    rememberLanguage(language);
+    onLanguage(language);
+  }, [savedLanguage, language, onLanguage]);
+  async function setLanguage(next: Language) {
+    await loadLocale(localeOf(next)).catch(() => {});
+    settings.accept(
+      desktop
+        ? await call("set_language", { language: next })
+        : { ...(settings.value ?? { theme }), language: next },
+    );
+  }
   const refreshLicense = license.refresh;
   const warningAt = license.value?.warningAt;
   const expiresAt = license.value?.expiresAt;
@@ -187,6 +217,8 @@ function useDesktopState({ auxiliary = false, project }: AppScope) {
     update,
     theme,
     setTheme,
+    language,
+    setLanguage,
     projectBusy,
     changeProjects,
     active:

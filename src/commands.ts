@@ -29,6 +29,7 @@ export type FrameworkCommands = {
   get_settings: { result: Settings };
   set_theme: { args: { theme: Theme }; result: Settings };
   set_update_channel: { args: { channel: UpdateChannel }; result: Settings };
+  set_language: { args: { language: string }; result: Settings };
   module_settings_get: {
     args: { module: ModuleName };
     result: ModuleSettings<unknown>;

@@ -51,9 +51,22 @@ const ready = (overrides: Partial<UploadStatus> = {}): UploadStatus => ({
   pendingCrash: null,
   contents: [
     { path: "app.json", description: "应用名称与版本" },
-    { path: "logs/", description: "保留期内的运行日志" },
+    {
+      path: "logs/",
+      description: {
+        key: "diagnostics.contents.logs",
+        params: { limit: "64" },
+      },
+    },
+    {
+      path: "modules/example-note/",
+      description: {
+        key: "diagnostics.contents.module",
+        params: { name: "example-note" },
+      },
+    },
   ],
-  excluded: ["授权模块的本机存储"],
+  excluded: ["授权模块的本机存储", { key: "diagnostics.excluded.activation" }],
   descriptionLimit: 4000,
   contactLimit: 200,
   ...overrides,
@@ -61,13 +74,16 @@ const ready = (overrides: Partial<UploadStatus> = {}): UploadStatus => ({
 
 const upload = (overrides: Partial<Task> = {}): Task => ({
   id: 7,
-  title: "发送诊断包",
+  title: { key: "diagnostics.upload.title" },
   module: "diagnostics-upload",
   projectId: null,
   projectName: null,
   status: "running",
   progress: 0.5,
-  step: "正在上传诊断包：1.0 MiB / 2.0 MiB",
+  step: {
+    key: "diagnostics.upload.progress",
+    params: { sent: "1.0 MiB", total: "2.0 MiB" },
+  },
   message: null,
   cancelRequested: false,
   startedAt: "2026-12-11T10:00:00+08:00",
@@ -123,7 +139,10 @@ test("未配置回传 → 关于页只有导出，没有发送入口和自动发
 test("配置有误 → 显示原因，不提供发送", async () => {
   backend({
     diagnostics_upload_status: () =>
-      ready({ problem: "诊断回传地址必须使用 HTTPS", destination: null }),
+      ready({
+        problem: { key: "diagnostics.config.https" },
+        destination: null,
+      }),
   });
   render(<App />);
   expect(
@@ -150,8 +169,14 @@ test("发送给技术支持 → 先列出发送内容并由用户确认，之后
   );
   expect(dialog.getByText(/support\.example\.com/)).toBeVisible();
   expect(dialog.getByText("app.json")).toBeVisible();
-  expect(dialog.getByText(/保留期内的运行日志/)).toBeVisible();
+  expect(dialog.getByText(/保留期内的运行日志，合计最多 64 MiB/)).toBeVisible();
+  expect(
+    dialog.getByText(/业务模块 example-note 提供的诊断信息/),
+  ).toBeVisible();
   expect(dialog.getByText("授权模块的本机存储")).toBeVisible();
+  expect(
+    dialog.getByText("激活凭据（只在激活请求中使用，不落盘）"),
+  ).toBeVisible();
   expect(start).not.toHaveBeenCalled();
 
   await user.type(
@@ -180,7 +205,10 @@ test("发送给技术支持 → 先列出发送内容并由用户确认，之后
         upload({
           status: "succeeded",
           progress: 1,
-          message: "诊断包已发送给技术支持，回执编号：R-42",
+          message: {
+            key: "diagnostics.upload.sentWithReceipt",
+            params: { receipt: "R-42" },
+          },
         }),
       ],
       revision: 2,
@@ -201,8 +229,19 @@ test("发送失败 → 显示原因和本地保留位置；取消确认 → 不�
       tasks: [
         upload({
           status: "failed",
-          message:
-            "诊断包发送失败（已尝试 4 次）：请求超时。诊断包已保留在 C:\\data\\diagnostics\\outbox\\a.zip",
+          message: {
+            key: "diagnostics.upload.kept",
+            params: {
+              reason: {
+                key: "diagnostics.upload.failed",
+                params: {
+                  count: 4,
+                  reason: { key: "diagnostics.upload.timeout" },
+                },
+              },
+              path: "C:\\data\\diagnostics\\outbox\\a.zip",
+            },
+          },
         }),
       ],
       revision: 1,
@@ -210,7 +249,11 @@ test("发送失败 → 显示原因和本地保留位置；取消确认 → 不�
   });
   const user = userEvent.setup();
   render(<App />);
-  expect(await screen.findByText(/outbox\\a\.zip/)).toBeVisible();
+  expect(
+    await screen.findByText(
+      /诊断包发送失败（已尝试 4 次）：请求超时。诊断包已保留在 C:\\data\\diagnostics\\outbox\\a\.zip/,
+    ),
+  ).toBeVisible();
   await user.click(screen.getByRole("button", { name: "发送给技术支持" }));
   const dialog = within(await screen.findByRole("dialog"));
   await user.click(dialog.getByRole("button", { name: "取消" }));

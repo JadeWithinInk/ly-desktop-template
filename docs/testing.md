@@ -6,10 +6,35 @@
 | --- | --- | --- | --- |
 | Rust 单元测试 | `cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` | 各模块的逻辑与文件格式：项目、设置迁移、授权、诊断包、后台任务、关窗拦截、WebView 故障的恢复策略与心跳判定、单实例命名管道、数据目录解析；用 `tauri::test` 的模拟运行时检查事件载荷 | 真实窗口、WebView2、`tauri.conf.json` 经代码生成后的运行时配置 |
 | 命令表校验 | `pnpm typecheck`、`pnpm check:commands` | 前端调用的命令名、参数名与类型，见[前后端命令](commands.md) | Rust 返回结构体的字段改动 |
-| 前端流程测试 | `pnpm test` | `tests/*.test.tsx` 在 jsdom 中渲染整个应用，`invoke` 与事件全部打桩，覆盖页面状态、按钮禁用、错误提示、事件与命令结果的先后顺序；`tests/template-sync.test.ts` 在临时 Git 仓库中运行初始化与模板同步脚本 | 打桩与真实后端不一致的地方 |
+| 前端流程测试 | `pnpm test` | `tests/*.test.tsx` 在 jsdom 中渲染整个应用，`invoke` 与事件全部打桩，覆盖页面状态、按钮禁用、错误提示、事件与命令结果的先后顺序；`tests/template-sync.test.ts` 在临时 Git 仓库中运行初始化与模板同步脚本；`tests/english.test.tsx` 把界面语言设为英文，检查项目、工作台、设置、授权、关于页的文本与 `aria-label`、`title` 等属性中没有中日韩字符，并覆盖设置页切换语言 | 打桩与真实后端不一致的地方 |
 | 冒烟测试 | `pnpm smoke` | 构建调试版，启动真实进程和 WebView2 窗口，经真实 IPC 和事件走一遍主路径，检查磁盘上的结果、进程退出码与实例数量 | 正式版特有的行为、外部服务、系统对话框，见文末 |
 
 CI 在每个 PR 上依次运行上面全部检查，冒烟测试放在最后，失败时上传截图与日志（artifact `smoke-results`）。
+
+前端测试按中文可见文本定位元素，[tests/setup.ts](../tests/setup.ts) 把 jsdom 的系统语言固定为简体中文，需要英文界面的测试显式指定。
+
+## 构建体积预算
+
+`pnpm check:bundle` 读取 `pnpm build` 输出的 `dist/`：`index.html` 的入口脚本及其 `modulepreload` 是启动时加载的首屏脚本，其余 `assets/*.js` 是按需加载的 chunk。列出每个 chunk 的大小（压缩后、未 gzip，1 kB = 1000 字节）后，按 `package.json` 的 `bundleBudget` 检查：
+
+| 字段 | 含义 | 模板取值 | 当前（参考） |
+| --- | --- | --- | --- |
+| `entryKB` | 入口脚本 `index-*.js`：应用壳、框架状态、文案、项目页 | 100 | 约 35 |
+| `initialKB` | 首屏脚本合计：入口加上 `react`、`vendor` 等静态依赖 | 700 | 约 650 |
+| `chunkKB` | 任意单个 chunk，与 Vite 的体积警告阈值一致 | 500 | 最大约 312（`react`） |
+
+超出任一预算时命令失败。CI 在 `pnpm build` 之后运行它。
+
+分块规则在 [vite.config.ts](../vite.config.ts) 的 `build.rolldownOptions.output.codeSplitting`：
+
+- `react`：react、react-dom、react-router 与 scheduler。
+- `vendor`：其余首屏用到的第三方依赖（青钢及其 Radix、日期选择器依赖，`@tauri-apps/api`，侧栏图标），带 `$initial` 标签，只收首屏静态导入链上的模块。只被某个按需页面用到的依赖留在该页面的 chunk 中，不会被拉进首屏。
+- 各页面：框架的设置、关于、授权页与产品页面经 `load` 按需加载，见[页面注册](product.md#页面注册)。
+- 语言包：简体中文以外的消息表（如 `en-US`）按需加载，见[添加一种语言](i18n.md#添加一种语言)。
+
+超出预算时先看 `pnpm check:bundle` 的列表：新依赖若只在某个页面使用，确认它没有被首屏文件静态导入；确需放进首屏的，在同一 PR 中调高 `bundleBudget` 并写明原因。不要只调高 Vite 的 `chunkSizeWarningLimit`。
+
+已知：青钢发布包中组件的 `forwardRef`、`memo` 调用没有 `/* @__PURE__ */` 标注，打包器无法删除未使用的组件。模板未使用的日期选择器等组件连同 `react-day-picker`、`date-fns` 合计约 95 kB 仍在 `vendor` 中，需在青钢构建中补上标注后才能去掉。
 
 ## 冒烟测试
 
@@ -57,6 +82,7 @@ pnpm smoke:run -g "设置页"     # 只运行标题匹配的用例
 | WebView 进程故障 | CDP `Page.crash` 使渲染进程崩溃：日志有记录，页面自动重新加载并提示“界面意外重启，已恢复”与草稿丢失，窗口标题的 `*` 复位，随后关窗立即以 0 退出；连续结束渲染进程超过限额后弹出“界面多次意外退出”，关闭对话框后重新加载；结束 WebView2 浏览器进程后弹出“界面运行环境已退出”，关闭对话框以 0 退出，选择“重启应用”时旧进程以 0 退出、新进程接管数据目录并打开窗口 |
 | 再次启动 | 第二个进程以 0 退出；已打开的窗口从最小化恢复且可见；仍只有这一个进程和一个页面 |
 | 不同数据目录 | 两个实例同时运行、各自退出，数据互不可见 |
+| 界面语言 | 设置页切换到 English 立即生效；重启后项目、工作台（含后台任务进度）、设置、授权、关于页都是英文，`<html lang>` 为 `en-US`，页面文字中没有中日韩字符（[language.spec.ts](../smoke/language.spec.ts)） |
 | 启动失败 | 设置文件版本过高时原因写入日志与标准错误；只剩“无法启动应用”对话框，主窗口被隐藏；关闭对话框后进程以 1 退出 |
 | 在新窗口中打开备注 | 备注窗口打开且绑定当前项目，再次打开复用同一窗口；未保存时关闭只在该窗口询问，保存后关闭，主窗口不受影响；`window-state.json` 为第 2 版并含 `note`；重开后位置保留，关闭主窗口以 0 退出 |
 | 关闭主窗口时的汇总询问 | 备注窗口有未保存修改时先在备注窗口询问：取消则两个窗口都保留；选择“不保存”则一并关闭、以 0 退出且备注没有写入 |
@@ -84,10 +110,11 @@ test("导入配方 → 列表显示新配方，重启后仍在", async ({ worksp
 });
 ```
 
-- `workspace()` 新建一个隔离的工作区，可多次调用得到互不相干的数据目录。`ws.launch()` 启动并连接应用，同一工作区可反复启动以验证重启；`ws.start()` 只启动进程（不连接页面），`ws.launchAgain()` 再次启动并等待其退出；三者都可传入额外的启动参数，例如协议链接；`app.page` 始终是主窗口，`app.pages()` 列出全部窗口，`app.auxiliary(路由)` 等待并返回该路由的辅助窗口；`ws.dataDir` 用于检查磁盘结果，`ws.logs()` 读取应用日志。
+- `workspace()` 新建一个隔离的工作区，可多次调用得到互不相干的数据目录。工作区默认在 `settings.json` 中写入 `language: "zh-CN"`，界面不随运行机器的 Windows 语言变化，用例可以按中文文本定位；需要其他语言时先调用 `ws.useLanguage("en-US")`，或像 [language.spec.ts](../smoke/language.spec.ts) 那样在界面上切换。`ws.launch()` 启动并连接应用，同一工作区可反复启动以验证重启；`ws.start()` 只启动进程（不连接页面），`ws.launchAgain()` 再次启动并等待其退出；三者都可传入额外的启动参数，例如协议链接；`app.page` 始终是主窗口，`app.pages()` 列出全部窗口，`app.auxiliary(路由)` 等待并返回该路由的辅助窗口；`ws.dataDir` 用于检查磁盘结果，`ws.logs()` 读取应用日志。
 - 渲染进程崩溃后，Playwright 的页面对象不再可用，界面重新加载后调用 `app.reconnect()` 重新连接，返回新的页面（`app.page` 同步更新）。
 - 原生对话框用 `visibleWindowTitles(pid)` 按标题检查是否出现，用 `closeWindowTitled(pid, 标题)` 关闭（相当于按 Esc），用 `clickDialogButton(pid, 标题, 按钮编号)` 点击 rfd 对话框的自定义按钮。应用自行重启出的新进程用 `childProcesses(pid)` 找到后交给 `ws.adopt(pid)`，用例结束时一并结束。
 - 模拟系统关闭用 `closeWindowTitled(pid, 标题)` 只向主窗口发送 WM_CLOSE。`closeWindows(pid)` 会把进程所有可见顶层窗口一起关掉，包括事件循环的透明目标窗口，此后应用内跨线程的窗口操作全部失败，只适合用来直接结束应用。
+- 新增界面文案后，`tests/` 与冒烟测试按中文可见文本定位元素；英文界面下有没有遗漏，由 `english.test.tsx` 与 `language.spec.ts` 在主要页面上查找中日韩字符兜底，新增页面时把它加入这两处的页面列表。
 - 按角色与可访问名称定位元素（`getByRole`、`getByText`），不要依赖类名和 DOM 层级，这样页面重排或组件库升级后仍然稳定。
 - 等待用 `expect(…).toBeVisible()`、`expect.poll` 这类会重试的断言，不要写固定的 `waitForTimeout`。
 - 只放“真实进程里才会出错”的检查：事件、文件落盘、进程生命周期、Rust 与前端的数据衔接。纯界面逻辑放在 `tests/` 的 jsdom 测试里。

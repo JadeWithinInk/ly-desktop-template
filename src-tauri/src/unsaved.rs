@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -205,16 +206,16 @@ impl Unsaved {
 
     /// Rust 侧发起会替换当前项目或丢弃界面状态的操作前调用，任一窗口有未保存修改时拒绝。
     #[allow(dead_code)]
-    pub fn ensure_saved(&self) -> Result<(), String> {
+    pub fn ensure_saved(&self) -> Result<(), Text> {
         if self.dirty() {
-            Err("界面中有未保存的修改，请先在应用中保存或放弃后再试".into())
+            Err(text!("unsaved.pending"))
         } else {
             Ok(())
         }
     }
 
     /// 发起操作的窗口已自行询问过，只检查其他窗口。
-    pub fn ensure_others_saved(&self, label: &str) -> Result<(), String> {
+    pub fn ensure_others_saved(&self, label: &str) -> Result<(), Text> {
         let others: Vec<String> = self
             .dirty_windows()
             .into_iter()
@@ -223,7 +224,7 @@ impl Unsaved {
         if others.is_empty() {
             Ok(())
         } else {
-            Err("其他窗口中有未保存的修改，请先在这些窗口中保存或关闭后再试".into())
+            Err(text!("unsaved.othersPending"))
         }
     }
 
@@ -385,7 +386,7 @@ pub async fn window_close_resolve(
     state: State<'_, Unsaved>,
     request: u64,
     proceed: bool,
-) -> Result<(), String> {
+) -> Result<(), Text> {
     if state.windows().resolve(window.label(), request, proceed) {
         tracing::info!(window = window.label(), request, "已确认关闭窗口");
         close_window(&window);

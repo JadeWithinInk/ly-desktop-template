@@ -101,10 +101,10 @@ Rust 侧的 `Unsaved::ensure_saved()` 在任一窗口有未保存修改时拒绝
 Rust 无法同步等待界面的确认。今后若在 MCP 工具、命令行参数、[协议链接](windows-and-links.md#协议链接)或其他 Rust 代码中加入会替换当前项目或丢弃界面状态的操作，先调用 `Unsaved::ensure_saved()`：界面有未保存修改时返回错误，操作拒绝执行并把原因返回给调用方，由用户在应用中保存或放弃后再试。
 
 ```rust
-fn switch_project(&self, id: String) -> Result<String, String> {
+fn switch_project(&self, id: String) -> Result<Text, Text> {
     self.unsaved.ensure_saved()?;
-    self.projects.switch(&id).map_err(|e| e.to_string())?;
-    Ok("已切换".into())
+    self.projects.switch(&id).map_err(Text::from)?;
+    Ok(text!("recipes.switched"))
 }
 ```
 

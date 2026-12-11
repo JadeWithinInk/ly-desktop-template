@@ -367,7 +367,10 @@ fn package_type_comes_from_the_bundle_file_association() {
     let json: serde_json::Value = serde_json::from_str(raw).unwrap();
     let association = &json["bundle"]["fileAssociations"][0];
     assert_eq!(kind.extension, association["ext"][0].as_str().unwrap());
-    assert_eq!(kind.description, association["description"]);
+    assert_eq!(
+        kind.description.to_string(),
+        format!("{} 项目包", json["productName"].as_str().unwrap())
+    );
     assert_eq!(
         kind.file_name("project-1"),
         format!("project-1.{}", kind.extension)

@@ -1,0 +1,21 @@
+{
+  "example": {
+    "noteTooLong": "备注最长 {max} 字符",
+    "report": {
+      "title": "生成示例报告",
+      "step": "正在整理第 {step}/{total} 部分",
+      "writing": "正在写入报告",
+      "writeFailed": "写入报告失败：{error}",
+      "done": "已写入项目「{project}」",
+      "content": "{title}\n项目：{project}\n生成时间：{time}\n备注字数：{chars}\n"
+    },
+    "settings": {
+      "pageSizeRange": "每页条数范围为 {min}–{max}",
+      "reportTitleLength": "报告标题须为 {min}–{max} 个字符",
+      "defaultReportTitle": "示例报告"
+    },
+    "window": {
+      "note": "项目备注"
+    }
+  }
+}
