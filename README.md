@@ -4,7 +4,7 @@
 
 ## 本地启动
 
-准备 Windows x64、MSVC C++ 生成工具、Windows SDK、WebView2 Runtime、Node.js 26.15.0、pnpm 12.28.0 和 rustup。Rust 版本由仓库工具链文件指定。在仓库根目录运行：
+准备 Windows x64、MSVC C++ 生成工具、Windows SDK、WebView2 Runtime、Node.js、pnpm 和 rustup，版本分别见 `.node-version`、`package.json` 的 `packageManager` 和 `rust-toolchain.toml`（rustup 按后者自动安装）。在仓库根目录运行：
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -24,6 +24,7 @@ pnpm lint
 pnpm format:check
 pnpm check:commands
 pnpm check:i18n
+pnpm check:deps
 pnpm test
 pnpm build
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
@@ -31,6 +32,13 @@ cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --featu
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
 pnpm smoke
 pnpm package
+```
+
+依赖安全审计在 CI 中与主 job 并行运行，本机运行方式见[依赖与版本](docs/dependencies.md#安全审计)：
+
+```powershell
+pnpm audit:npm
+pnpm audit:rust
 ```
 
 Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust 测试的内嵌前端资源前，先运行 `pnpm build`。
@@ -55,4 +63,4 @@ Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust
 
 文本日志按本地日期或 10 MiB 分卷，Rust panic 和前端未处理的错误也写入其中。在“关于”中可用系统默认编辑器打开当前文件，或导出包含日志、应用信息和设置的诊断包（不含授权凭据和项目内容）。[runtime.json](src-tauri/runtime.json) 控制归档保留天数，默认 180，范围 1–365。
 
-[框架契约](docs/framework-proposal.md) · [依赖版本](docs/dependencies.md)
+[框架契约](docs/framework-proposal.md) · [依赖与版本](docs/dependencies.md)
