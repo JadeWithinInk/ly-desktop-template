@@ -317,9 +317,12 @@ pub fn main_config(app: &AppHandle) -> Result<WindowConfig, Text> {
 }
 
 /// 登记窗口状态并以隐藏状态创建主窗口，放到记忆的位置后再显示。
-pub fn open(app: &AppHandle, root: &Path) -> Result<(), Box<dyn Error>> {
+/// `hidden` 为真时只创建不显示（开机自启动且选择了启动时最小化到托盘），只影响主窗口。
+pub fn open(app: &AppHandle, root: &Path, hidden: bool) -> Result<(), Box<dyn Error>> {
     app.manage(WindowStates::load(root));
-    let window = build(app, main_config(app)?, MAIN, 0)?;
+    let mut config = main_config(app)?;
+    config.visible &= !hidden;
+    let window = build(app, config, MAIN, 0)?;
     crate::webview_health::attach(&window, crate::webview_health::Role::Main);
     Ok(())
 }

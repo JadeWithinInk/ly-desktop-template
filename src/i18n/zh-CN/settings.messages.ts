@@ -18,6 +18,22 @@ export const settings = defineMessages({
       empty: "尚未打开项目。打开或新建项目后可修改项目设置。",
     },
   },
+  tray: {
+    title: "后台运行与开机启动",
+    description: "关闭窗口后继续在通知区域运行，或在登录 Windows 时自动启动。",
+    closeToTray: "关闭窗口时最小化到托盘",
+    closeToTrayHint:
+      "开启后点关闭按钮只隐藏窗口，后台任务继续运行；单击托盘图标恢复窗口，右键选择“退出”完全退出。",
+    launchAtLogin: "登录 Windows 时自动启动",
+    startHidden: "启动时最小化到托盘",
+    startHiddenHint: "仅在登录时自动启动时生效，手动打开应用仍显示窗口。",
+    enabledElsewhere:
+      "开机自启动已在应用之外被开启（例如重新安装或其他工具），设置已按实际状态更新。",
+    removedElsewhere:
+      "开机自启动项已在应用之外被删除，设置已按实际状态更新为关闭。",
+    disabledBySystem:
+      "开机自启动已在任务管理器或系统设置的“启动应用”中被禁用，设置已按实际状态更新为关闭；在此重新开启会同时解除系统中的禁用。",
+  },
   mcp: {
     title: "本机 MCP",
     description: "启用后，本机客户端可连接此应用注册的工具。",

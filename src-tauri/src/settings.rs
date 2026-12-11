@@ -66,6 +66,10 @@ pub struct Settings {
     pub mcp_port: u16,
     pub diagnostics_auto_send: bool,
     pub update_channel: UpdateChannel,
+    pub close_to_tray: bool,
+    pub launch_at_login: bool,
+    pub start_hidden: bool,
+    pub tray_hint_shown: bool,
     /// 界面语言：`system` 或已注册的语言标识。
     pub language: String,
 }
@@ -77,6 +81,10 @@ impl Default for Settings {
             mcp_port: 8765,
             diagnostics_auto_send: false,
             update_channel: UpdateChannel::Stable,
+            close_to_tray: false,
+            launch_at_login: false,
+            start_hidden: false,
+            tray_hint_shown: false,
             language: crate::i18n::SYSTEM.into(),
         }
     }
@@ -603,6 +611,7 @@ pub fn set_language(
     }
     let settings = state.update(|s| s.language = language)?;
     i18n::set_preference(&settings.language);
+    crate::tray::localize(&app);
     Ok(announce(&app, state.view(settings)))
 }
 #[tauri::command]

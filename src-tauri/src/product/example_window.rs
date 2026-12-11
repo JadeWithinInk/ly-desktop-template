@@ -21,19 +21,16 @@ pub fn register(app: &AppHandle) -> Result<(), String> {
         )
         .map_err(|e| e.localized())?;
     let links = app.state::<Links>();
-    links
-        .register(links::open_project())
-        .and_then(|_| links.register(links::open_page()))
-        .and_then(|_| {
-            links.register(
-                LinkAction::handle("open-note", |app, link| {
-                    let params = Params::from([(PROJECT.to_owned(), link.params[PROJECT].clone())]);
-                    app.state::<Windows>()
-                        .open(app, NOTE_WINDOW, params)
-                        .map(|_| ())
-                })
-                .param(PROJECT, Rule::Id),
-            )
+    let register = |action: LinkAction| links.register(action).map_err(|e| e.localized());
+    register(links::open_project())?;
+    register(links::open_page())?;
+    register(
+        LinkAction::handle("open-note", |app, link| {
+            let params = Params::from([(PROJECT.to_owned(), link.params[PROJECT].clone())]);
+            app.state::<Windows>()
+                .open(app, NOTE_WINDOW, params)
+                .map(|_| ())
         })
-        .map_err(|e| e.localized())
+        .param(PROJECT, Rule::Id),
+    )
 }

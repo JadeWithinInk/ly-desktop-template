@@ -108,6 +108,14 @@ function backend() {
       problem: null,
     }),
     mcp_status: () => ({ enabled: false, port: 8765, url: null }),
+    tray_autostart_status: () => ({
+      tray: true,
+      autostart: true,
+      closeToTray: true,
+      launchAtLogin: false,
+      startHidden: false,
+      notice: "disabledBySystem",
+    }),
     update_check: () => ({ status: "current" }),
     update_progress: () => ({ revision: 0, phase: "idle" }),
     tasks_list: () => ({
@@ -160,7 +168,7 @@ function backend() {
 const pages = [
   { path: "/projects", heading: "Projects", ready: "Line A" },
   { path: "/workspace", heading: "Overview", ready: "Check the fixture" },
-  { path: "/settings", heading: "Settings", ready: "Local MCP" },
+  { path: "/settings", heading: "Settings", ready: "Start minimized to tray" },
   { path: "/license", heading: "License", ready: "Cancelled" },
   { path: "/about", heading: "About", ready: "Test App" },
 ];

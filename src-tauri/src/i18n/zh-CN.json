@@ -187,7 +187,8 @@
     "downloadHttpsRequired": "更新包下载地址必须使用 HTTPS",
     "checkFirst": "请先检查可用更新",
     "versionChanged": "可用版本已变更，请重新检查并确认安装",
-    "installFailed": "安装更新失败：{error}"
+    "installFailed": "安装更新失败：{error}",
+    "unsavedCancelled": "其他窗口中的未保存修改没有放弃，已取消安装更新"
   },
   "diagnostics": {
     "contents": {
@@ -272,8 +273,7 @@
     "projectGone": "任务所属的项目已不可用：{error}"
   },
   "unsaved": {
-    "pending": "界面中有未保存的修改，请先在应用中保存或放弃后再试",
-    "othersPending": "其他窗口中有未保存的修改，请先在这些窗口中保存或关闭后再试"
+    "pending": "界面中有未保存的修改，请先在应用中保存或放弃后再试"
   },
   "mcp": {
     "portRange": "MCP 端口范围为 {min}–{max}",
@@ -349,5 +349,17 @@
     "createFailed": "窗口创建失败：{error}",
     "projectUnsaved": "该项目在其他窗口中有未保存的修改，请先在该窗口中保存或关闭后再删除",
     "titleWithProject": "{title} - {project}"
+  },
+  "tray": {
+    "configInvalid": "托盘与开机自启动配置 tray-autostart.json 格式无效：{error}",
+    "createFailed": "无法创建托盘图标：{error}",
+    "show": "显示主窗口",
+    "quit": "退出",
+    "notReady": "托盘尚未初始化，请在 product::setup 中追加菜单项",
+    "itemInvalid": "托盘菜单项编号无效或重复：{id}",
+    "iconMissing": "找不到托盘图标",
+    "hint": "{name} 仍在后台运行。\n\n单击通知区域中的图标可重新打开窗口；右键单击图标并选择“退出”可完全退出。\n\n可在“设置”中关闭“关闭窗口时最小化到托盘”。",
+    "readFailed": "无法读取开机自启动状态：{error}",
+    "setFailed": "无法修改开机自启动：{error}"
   }
 }

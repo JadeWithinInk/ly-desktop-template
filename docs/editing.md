@@ -52,7 +52,7 @@ useUnsavedChanges(`recipe:${projectId}`, draft.dirty, {
 | 侧栏选择项目 | [Sidebar.tsx](../src/layout/Sidebar.tsx) | 调用 `projects_switch` 之前 |
 | 项目页“切换” | [ProjectsPage.tsx](../src/pages/ProjectsPage.tsx) | 调用 `projects_switch` 之前 |
 | 删除当前项目 | [ProjectsPage.tsx](../src/pages/ProjectsPage.tsx) | 删除对话框点“确认删除”之后、调用 `projects_delete` 之前；删除其他项目不询问 |
-| 安装更新并重启 | [UpdateCard.tsx](../src/pages/UpdateCard.tsx) | 更新确认对话框之后、调用 `update_install` 之前；失败重试同样询问。其他窗口有未保存修改时 Rust 拒绝安装 |
+| 安装更新并重启 | [UpdateCard.tsx](../src/pages/UpdateCard.tsx) | 更新确认对话框之后、调用 `update_install` 之前；失败重试同样询问。其他窗口有未保存修改时由 Rust 让这些窗口各自询问，见[多个窗口](#多个窗口) |
 | 离开页面 | `LeavePageGuard`（[App.tsx](../src/app/App.tsx)） | 路由路径变化前，只针对非 `persistent` 条目 |
 
 不需要拦截的路径：
@@ -66,6 +66,7 @@ useUnsavedChanges(`recipe:${projectId}`, draft.dirty, {
 2. 没有未保存修改时，Rust 直接放行关闭，不经过前端，前端是否正常都不影响关窗。
 3. 有未保存修改时，Rust 阻止关闭，向界面发送 `window:close-requested`（载荷 `{ request }`）。界面收到后立即调用 `window_close_ack` 应答，再弹出确认；用户选择后调用 `window_close_resolve { request, proceed }`。继续关闭时 Rust 放行下一次关闭请求并重新关闭窗口，[window_state.rs](../src-tauri/src/window_state.rs) 照常保存窗口位置，[tasks.rs](../src-tauri/src/tasks.rs) 的 `on_exit` 照常取消后台任务。
 4. 确认对话框打开期间再次关闭，窗口回到前台并保持对话框，不重复询问。
+5. 产品开启托盘、用户开启“关闭窗口时最小化到托盘”时，关闭只隐藏主窗口，不询问也不丢弃未保存的修改，辅助窗口保持打开；托盘“退出”按上述流程询问，并且先询问所有辅助窗口，见[多个窗口](#多个窗口)与[托盘与开机自启动](tray-autostart.md#关闭窗口时最小化到托盘)。
 
 **兜底。** 前端卡死、白屏或脚本已崩溃时窗口必须仍能关闭：
 
@@ -84,11 +85,13 @@ useUnsavedChanges(`recipe:${projectId}`, draft.dirty, {
 | --- | --- |
 | 关闭辅助窗口 | 只询问该窗口，流程与兜底同上 |
 | 关闭主窗口 | 随主窗口关闭的辅助窗口中有未保存修改的，先在各自窗口弹出确认（同时弹出）。任一窗口选择“取消”，主窗口保持打开；全部保存或放弃并关闭后，主窗口再按自己的状态询问。没有未保存修改的辅助窗口在主窗口关闭后随之关闭 |
-| 安装更新 | 发起安装的窗口照常询问；其他窗口有未保存修改时 `update_install` 返回错误，提示先在这些窗口保存或关闭 |
+| 关闭主窗口到托盘 | 不询问。主窗口只隐藏，辅助窗口保持打开、照常编辑 |
+| 托盘“退出” | 与关闭主窗口相同，但所有有未保存修改的辅助窗口（包括不随主窗口关闭的）都先在各自窗口询问；任一窗口取消则应用继续运行，之后关闭主窗口仍隐藏到托盘。全部确认后主窗口按自己的状态询问，主窗口关闭后应用退出。主窗口已关闭时只询问辅助窗口 |
+| 安装更新 | 发起安装的主窗口照常询问；其他窗口有未保存修改时 `update_install` 先让它们各自询问并关闭，任一窗口取消则不安装并返回“已取消安装更新” |
 | 删除项目 | 当前窗口照常询问；绑定该项目的其他窗口有未保存修改时 `projects_delete` 返回错误并切到那个窗口 |
 | 切换项目、离开页面 | 只影响发起的窗口。绑定项目的辅助窗口不跟随主窗口切换项目 |
 
-Rust 侧的 `Unsaved::ensure_saved()` 在任一窗口有未保存修改时拒绝；已在当前窗口询问过的操作用 `ensure_others_saved(label)` 只检查其他窗口。
+Rust 侧的 `Unsaved::ensure_saved()` 在任一窗口有未保存修改时拒绝；要退出应用的操作用 `Unsaved::confirm_auxiliaries(app).await` 让有未保存修改的辅助窗口各自询问，全部确认返回 `true`（这些窗口已关闭），任一取消返回 `false`。决策集中在 [unsaved.rs](../src-tauri/src/unsaved.rs) 的 `decide`，单元测试覆盖隐藏、汇总询问、托盘退出、取消与安装更新的等待。
 
 ### 离开页面
 

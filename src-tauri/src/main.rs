@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autostart;
 mod crash;
 mod diagnostics;
 mod i18n;
@@ -13,6 +14,7 @@ mod product;
 mod projects;
 mod settings;
 mod tasks;
+mod tray;
 mod unsaved;
 mod updates;
 mod webview_health;
@@ -74,6 +76,8 @@ fn commands() -> invoke::Commands {
         tasks::tasks_list,
         tasks::tasks_cancel,
         tasks::tasks_clear,
+        tray::tray_autostart_status,
+        tray::tray_autostart_set,
         unsaved::unsaved_report,
         unsaved::window_close_ack,
         unsaved::window_close_resolve,
@@ -103,12 +107,16 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         config.log_retention_days,
     )?);
     tracing::info!(data_dir = %root.display(), "应用启动");
-    window_state::open(app.handle(), &root)?;
+    let launch = instance::Launch::current();
+    let relaunched = updates::relaunched_after_update(&root, &launch.args, SystemTime::now());
+    let preferences = product::settings(settings::Registry::default()).open(&root)?;
+    i18n::set_preference(&preferences.get().language);
+    let features = tray::Features::current()?;
+    let hidden = !relaunched && tray::starts_hidden(features, &preferences.get(), &launch.args);
+    window_state::open(app.handle(), &root, hidden)?;
     let unsaved = unsaved::Unsaved::default();
     unsaved::attach_main(app.handle(), &unsaved);
     app.manage(unsaved);
-    let preferences = product::settings(settings::Registry::default()).open(&root)?;
-    i18n::set_preference(&preferences.get().language);
     let projects = product::projects(projects::Registry::default()).open(&root)?;
     projects::forward_changes(app.handle(), &projects);
     let tasks = tasks::Tasks::new(projects.clone());
@@ -135,8 +143,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     )?));
     app.manage(links::Links::from_config(&bundled)?);
     windowing::install(app.handle());
-    let launch = instance::Launch::current();
-    let relaunched = updates::relaunched_after_update(&root, &launch.args, SystemTime::now());
     if relaunched {
         tracing::info!("更新安装后按原启动参数重启，不再重复导入项目包和处理协议链接");
     } else {
@@ -163,6 +169,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         log_dir,
     });
     diagnostics::start_session(app.handle(), &root);
+    tray::setup(app.handle(), features)?;
     product::setup(app.handle())?;
     if !relaunched {
         links::receive(app.handle(), &launch.args);

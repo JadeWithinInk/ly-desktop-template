@@ -9,17 +9,20 @@
 Rust 侧在 `setup` 中登记：
 
 ```rust
+use crate::i18n::text;
 use crate::windowing::{WindowKind, Windows};
 
 pub fn setup(app: &AppHandle) -> Result<(), String> {
-    app.state::<Windows>().register(
-        WindowKind::new("note", "/windows/note", "项目备注")
-            .size(560.0, 480.0)
-            .min_size(420.0, 320.0)
-            .singleton(true)
-            .project_bound()
-            .commands(&["example_note_load", "example_note_write"]),
-    )
+    app.state::<Windows>()
+        .register(
+            WindowKind::new("note", "/windows/note", text!("example.window.note"))
+                .size(560.0, 480.0)
+                .min_size(420.0, 320.0)
+                .singleton(true)
+                .project_bound()
+                .commands(&["example_note_load", "example_note_write"]),
+        )
+        .map_err(|e| e.localized())
 }
 ```
 
@@ -27,20 +30,24 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
 | --- | --- | --- |
 | 类型名 | 必填 | 小写字母开头的字母、数字或连字符，最长 24 字符，不能是 `main`。窗口标签为 `aux-<类型名>-<序号>`，位置记忆按类型名保存 |
 | 路由 | 必填 | 前端 hash 路由，`/` 开头的小写字母、数字、`/`、`-`、`_`，建议 `/windows/<类型名>` |
-| 标题 | 必填 | 系统窗口标题（任务栏、Alt+Tab）。绑定项目时显示为“标题 - 项目名” |
+| 标题 | 必填 | 系统窗口标题（任务栏、Alt+Tab），写成 `text!(...)`，键与各语言译文放在 [product/messages](../src-tauri/src/product/messages/) 中，见[界面文案](i18n.md#业务模块登记文案)。打开窗口时按当前界面语言渲染，之后切换语言不改已打开窗口的标题。绑定项目时显示为“标题 - 项目名” |
 | `size`、`min_size` | 800×600，无最小值 | 逻辑像素。首次打开时居中 |
 | `singleton` | `false` | 同一类型、同一组参数只开一个窗口，再次打开时切到已有窗口（从最小化恢复并获得焦点）。不同参数仍各开一个 |
 | `close_with_main` | `true` | 主窗口关闭时一并关闭。设为 `false` 时窗口保留，应用运行到最后一个窗口关闭；此时再次启动应用（或收到协议链接）会重新打开主窗口 |
 | `project_bound` | 否 | 绑定项目：打开时必须带 `project` 参数且项目在列表中；项目删除后窗口随之关闭 |
 | `commands` | 空 | 该窗口可以调用的产品命令，见下文[权限](#权限) |
 
-类型名或路由无效、重复登记时 `register` 返回错误，`setup` 失败会阻止启动。
+类型名或路由无效、重复登记时 `register` 返回错误（`Text`），`setup` 失败会阻止启动并在“无法启动应用”对话框中显示原因。
 
-前端在 `src/product/windows.tsx` 导出同一路由的页面：
+前端在 `src/product/windows.tsx` 导出同一路由的页面。与 [pages.tsx](../src/product/pages.tsx) 的页面一样用 `load` 按需加载，不计入首屏脚本（`pnpm check:bundle` 检查预算）；确需随首屏打包的小页面可以改用 `page: 组件`：
 
 ```tsx
 export const windowPages: WindowPage[] = [
-  { kind: "note", path: "/windows/note", page: ExampleNoteWindow },
+  {
+    kind: "note",
+    path: "/windows/note",
+    load: () => import("./ExampleNoteWindow").then((m) => m.ExampleNoteWindow),
+  },
 ];
 ```
 
@@ -54,7 +61,7 @@ import { openWindow, projectParam } from "../app/windows";
 await openWindow("note", { [projectParam]: projectId });
 ```
 
-`openWindow(kind, params)` 调用命令 `window_open`，返回窗口标签，失败时抛出原因（类型未登记、参数无效、项目不存在、窗口过多）。Rust 代码用 `app.state::<Windows>().open(app, kind, params)`，协议链接的处理函数就是这样打开备注窗口的。
+`openWindow(kind, params)` 调用命令 `window_open`，返回窗口标签，失败时抛出原因（类型未登记、参数无效、项目不存在、窗口过多），原因是按当前界面语言取词的 `Text`。Rust 代码用 `app.state::<Windows>().open(app, kind, params)`，协议链接的处理函数就是这样打开备注窗口的。
 
 参数是字符串键值对：最多 8 个；参数名小写字母开头、只含字母和数字，最长 32 字符；值 1–256 个字符，不含控制字符。参数经百分号编码放进窗口地址的片段（`index.html#/windows/note?project=…`），由前端的 hash 路由读取。同时最多 32 个辅助窗口。
 
@@ -95,8 +102,9 @@ await openWindow("note", { [projectParam]: projectId });
 
 - 关闭辅助窗口只询问该窗口。
 - 关闭主窗口时，随主窗口关闭的辅助窗口中有未保存修改的先在各自窗口中询问。任一窗口选择“取消”，主窗口也保留；全部保存或放弃并关闭后，主窗口再按自己的状态询问并关闭，其余没有未保存修改的辅助窗口随之关闭。
-- 安装更新前，界面询问发起安装的窗口，其他窗口有未保存修改时 `update_install` 拒绝执行。
-- `Unsaved::ensure_saved()` 在任一窗口有未保存修改时拒绝；`ensure_others_saved(label)` 只检查其他窗口。
+- 安装更新前，界面询问发起安装的主窗口；其他窗口有未保存修改时 `update_install` 先让它们各自询问并关闭，任一窗口取消则不安装。
+- 从[托盘](tray-autostart.md)“退出”时，所有有未保存修改的辅助窗口（包括不随主窗口关闭的）都先询问，再询问主窗口；任一取消则应用继续运行。
+- `Unsaved::ensure_saved()` 在任一窗口有未保存修改时拒绝；`Unsaved::confirm_auxiliaries(app).await` 让有未保存修改的辅助窗口各自询问，用于退出应用前。
 
 ### WebView 故障
 
@@ -107,7 +115,7 @@ await openWindow("note", { [projectParam]: projectId });
 | 变化 | 机制 | 辅助窗口 |
 | --- | --- | --- |
 | 项目列表、当前项目 | `projects:changed` 广播 | 列表照常更新；绑定项目的窗口不跟随当前项目 |
-| 主题、更新通道等应用设置 | `settings:changed` 广播（`set_theme`、`set_update_channel` 之后） | 立即跟随 |
+| 主题、界面语言、更新通道等应用设置 | `settings:changed` 广播（`set_theme`、`set_language`、`set_update_channel` 之后） | 立即跟随 |
 | 模块设置、项目设置 | 不广播 | 页面打开时读取；需要实时同步的模块自行发事件 |
 | 后台任务 | `tasks:changed` 广播 | 照常 |
 | 关窗确认 | `window:close-requested` 只发给对应窗口 | 界面用 `getCurrentWebviewWindow().listen` 监听 |
@@ -121,7 +129,12 @@ Tauri 的全局 `listen` 会收到发给任何窗口的事件。面向单个窗�
 
 ### 托盘与主窗口隐藏
 
-主窗口“关闭”时的汇总询问挂在主窗口的 `CloseRequested` 上，跟随主窗口一起关闭挂在主窗口的 `Destroyed` 上。主窗口改为隐藏到托盘时不会销毁，辅助窗口保持打开；从托盘真正退出时，应先像关闭主窗口一样走一遍未保存的汇总询问。
+产品开启[托盘](tray-autostart.md)、用户选择“关闭窗口时最小化到托盘”时，关闭主窗口只隐藏它，不销毁、不询问；辅助窗口保持打开，照常编辑和关闭（关闭只询问该窗口），`close_with_main` 的窗口也不随之关闭，因为主窗口并没有关闭。从托盘恢复主窗口后一切照旧。
+
+- 托盘“退出”经主窗口的关闭流程：先让所有有未保存修改的辅助窗口各自询问，再询问主窗口，主窗口关闭后应用退出，不随主窗口关闭的窗口也一并结束。任一窗口取消则不退出。
+- 主窗口已关闭（只剩不随主窗口关闭的窗口）时，托盘“显示主窗口”和单击图标重新打开主窗口，“退出”只询问辅助窗口。
+- 开机自启动的隐藏启动只隐藏主窗口；辅助窗口不在启动时创建，不受影响。
+- 隐藏或最小化的窗口不做心跳超时判定，对辅助窗口同样成立，见[心跳](diagnostics.md#心跳)。
 
 ## 协议链接
 
@@ -173,9 +186,10 @@ Tauri CLI 2.13.0 的 NSIS 模板读取 `plugins.deep-link.desktop`，在当前�
 use crate::links::{self, LinkAction, Links, Rule};
 
 let links = app.state::<Links>();
-links.register(links::open_project())?;
-links.register(links::open_page())?;
-links.register(
+let register = |action: LinkAction| links.register(action).map_err(|e| e.localized());
+register(links::open_project())?;
+register(links::open_page())?;
+register(
     LinkAction::handle("open-note", |app, link| {
         let params = Params::from([(PROJECT.to_owned(), link.params[PROJECT].clone())]);
         app.state::<Windows>().open(app, "note", params).map(|_| ())
@@ -186,10 +200,10 @@ links.register(
 
 | 处理方式 | 写法 | 执行 |
 | --- | --- | --- |
-| Rust | `LinkAction::handle(名称, 函数)` | 在 Rust 中直接执行，返回的错误写入日志。函数可能在启动时的主线程或转交时的异步任务中调用 |
+| Rust | `LinkAction::handle(名称, 函数)` | 在 Rust 中直接执行，函数返回 `Result<(), Text>`，错误写入日志。函数可能在启动时的主线程或转交时的异步任务中调用 |
 | 界面 | `LinkAction::interface(名称)` | 放入待取队列并向主窗口发 `links:received`，主窗口界面调用 `links_take` 取走，由 [links.tsx](../src/app/links.tsx) 执行 |
 
-`.param(名称, 规则)` 声明必填参数，`.optional(名称, 规则)` 声明可选参数。动作名重复或无效时 `register` 返回错误。
+`.param(名称, 规则)` 声明必填参数，`.optional(名称, 规则)` 声明可选参数。动作名重复或无效时 `register` 返回错误（`Text`），在 `setup` 中用 `.map_err(|e| e.localized())` 转为启动失败的原因。链接被拒绝的原因只写入日志，不显示给用户，因此保持中文、不进消息表。
 
 框架内置两个界面动作，产品按需登记：
 
@@ -213,9 +227,9 @@ links.register(
 
 ## 测试
 
-- Rust 单元测试：[windowing.rs](../src-tauri/src/windowing.rs)（类型登记与校验、单例、参数、窗口数上限、命令白名单、随主窗口关闭与项目绑定）、[links.rs](../src-tauri/src/links.rs)（解析、拒绝的写法、白名单与参数规则、队列、读取配置）、[window_state.rs](../src-tauri/src/window_state.rs)（版本 1 迁移、按类型读写、无效项、错开）、[unsaved.rs](../src-tauri/src/unsaved.rs)（各窗口各自询问、关闭主窗口时的汇总与取消）、[webview_health.rs](../src-tauri/src/webview_health.rs)（辅助窗口的选项）。
+- Rust 单元测试：[windowing.rs](../src-tauri/src/windowing.rs)（类型登记与校验、单例、参数、窗口数上限、命令白名单、随主窗口关闭与项目绑定）、[links.rs](../src-tauri/src/links.rs)（解析、拒绝的写法、白名单与参数规则、队列、读取配置）、[window_state.rs](../src-tauri/src/window_state.rs)（版本 1 迁移、按类型读写、无效项、错开）、[unsaved.rs](../src-tauri/src/unsaved.rs)（各窗口各自询问、关闭主窗口时的汇总与取消、隐藏到托盘时辅助窗口不参与、托盘退出与安装更新先询问所有辅助窗口）、[webview_health.rs](../src-tauri/src/webview_health.rs)（辅助窗口的选项）。
 - 前端测试：[windows-links.test.tsx](../tests/windows-links.test.tsx)。
-- 冒烟测试：[windows.spec.ts](../smoke/windows.spec.ts)，见[测试](testing.md#当前用例)。
+- 冒烟测试：[windows.spec.ts](../smoke/windows.spec.ts)，托盘隐藏时的辅助窗口见 [tray.spec.ts](../smoke/tray.spec.ts)，见[测试](testing.md#当前用例)。
 
 ## 已知限制
 

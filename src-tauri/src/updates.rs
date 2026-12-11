@@ -345,7 +345,10 @@ pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<S
     let exiting = app.clone();
     let updater = app
         .updater_builder()
-        .on_before_exit(move || crate::diagnostics::end_session(&exiting))
+        .on_before_exit(move || {
+            crate::tray::conceal(&exiting, true);
+            crate::diagnostics::end_session(&exiting);
+        })
         .endpoints(vec![endpoint])
         .map_err(|e| Text::Raw(e.to_string()))?
         .pubkey(config.public_key)
@@ -383,22 +386,28 @@ pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<S
 #[tauri::command]
 pub async fn update_install(
     app: AppHandle,
-    window: tauri::WebviewWindow,
     expected_version: String,
     state: State<'_, Updates>,
 ) -> Result<(), Text> {
-    app.state::<crate::unsaved::Unsaved>()
-        .ensure_others_saved(window.label())?;
-    let mut update = {
-        let pending = state.pending.lock().await;
+    let ready = |pending: &Option<(Update, Status)>| -> Result<Update, Text> {
         let (update, _) = pending
             .as_ref()
             .ok_or_else(|| text!("updates.checkFirst"))?;
         if update.version != expected_version {
             return Err(text!("updates.versionChanged"));
         }
+        Ok(update.clone())
+    };
+    ready(&*state.pending.lock().await)?;
+    // 发起安装的主窗口已由界面询问过；其他窗口有未保存修改时先各自询问，任一取消则不安装
+    let unsaved = app.state::<crate::unsaved::Unsaved>().inner().clone();
+    if !unsaved.confirm_auxiliaries(&app).await {
+        return Err(text!("updates.unsavedCancelled"));
+    }
+    let mut update = {
+        let update = ready(&*state.pending.lock().await)?;
         publish(&app, state.install.begin(&update.version)?);
-        update.clone()
+        update
     };
     update.timeout = None;
     let root = app.state::<Instance>().root().to_path_buf();
@@ -420,6 +429,7 @@ pub async fn update_install(
     result.map_err(|e| {
         forget_relaunch(&root);
         crate::diagnostics::resume_session(&app);
+        crate::tray::conceal(&app, false);
         let error = text!("updates.installFailed", error = e.to_string());
         tracing::warn!(version = %update.version, reason = %e, "更新未安装");
         publish(&app, state.install.fail(error.clone()));

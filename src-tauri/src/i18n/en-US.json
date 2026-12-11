@@ -187,7 +187,8 @@
     "downloadHttpsRequired": "The update package must be downloaded over HTTPS",
     "checkFirst": "Check for updates first",
     "versionChanged": "The available version has changed. Check again and confirm the installation.",
-    "installFailed": "Couldn't install the update: {error}"
+    "installFailed": "Couldn't install the update: {error}",
+    "unsavedCancelled": "Update not installed because another window kept its unsaved changes"
   },
   "diagnostics": {
     "contents": {
@@ -274,8 +275,7 @@
     "projectGone": "The project this task belongs to is no longer available: {error}"
   },
   "unsaved": {
-    "pending": "You have unsaved changes. Save or discard them in the app, then try again.",
-    "othersPending": "Other windows have unsaved changes. Save or close them, then try again."
+    "pending": "You have unsaved changes. Save or discard them in the app, then try again."
   },
   "mcp": {
     "portRange": "The local MCP port must be between {min} and {max}",
@@ -317,7 +317,7 @@
   "instance": {
     "dataDirNotAbsolute": "must be an absolute path",
     "dataDirParent": "must not contain ..",
-    "dataDirInside": "must not be inside the app's own data folder",
+    "dataDirInside": "must not be inside the app’s own data folder",
     "dataDirRejected": "The environment variable {variable} {reason}: {path}",
     "locked": "Cannot get exclusive access to the data folder {path}. Check whether the app is already open: {error}"
   },
@@ -351,5 +351,17 @@
     "createFailed": "Couldn't create the window: {error}",
     "projectUnsaved": "This project has unsaved changes in another window. Save or close that window before deleting the project.",
     "titleWithProject": "{title} - {project}"
+  },
+  "tray": {
+    "configInvalid": "The tray and startup configuration tray-autostart.json is invalid: {error}",
+    "createFailed": "Couldn’t create the tray icon: {error}",
+    "show": "Show main window",
+    "quit": "Quit",
+    "notReady": "The tray isn’t initialized yet. Add menu items in product::setup.",
+    "itemInvalid": "Tray menu item ID is invalid or already used: {id}",
+    "iconMissing": "Couldn’t find the tray icon",
+    "hint": "{name} is still running in the background.\n\nClick its icon in the notification area to open the window again. To quit completely, right-click the icon and choose “Quit”.\n\nYou can turn off “Minimize to tray when closing the window” in Settings.",
+    "readFailed": "Couldn’t read the start-at-sign-in status: {error}",
+    "setFailed": "Couldn’t change start at sign-in: {error}"
   }
 }

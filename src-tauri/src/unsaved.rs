@@ -1,6 +1,7 @@
 use crate::i18n::{Text, text};
+use crate::tray::{self, Closing, Tray};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tauri::{Emitter, EventTarget, Manager, Runtime, State, WebviewWindow, WindowEvent};
@@ -93,78 +94,142 @@ struct Slot {
     follows_main: bool,
 }
 
+/// 主窗口关闭前要等哪些辅助窗口先询问。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// 关闭主窗口：只等随主窗口关闭的窗口，其余窗口保留。
+    Followers,
+    /// 退出应用（托盘“退出”、安装更新）：所有辅助窗口都要先确认。
+    All,
+}
+
 /// 关闭请求的处理结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Close {
-    /// 主窗口关闭前，先让这些随主窗口关闭、仍有未保存修改的辅助窗口各自询问。
-    Followers(Vec<String>),
+enum Outcome {
+    /// 开启“关闭时最小化到托盘”：主窗口只隐藏，`hint` 为真时提示应用仍在运行。
+    Hide {
+        hint: bool,
+    },
+    /// 主窗口关闭前，先让这些有未保存修改的辅助窗口各自询问并关闭。
+    Wait(Vec<String>),
     Decide(Decision),
+}
+
+/// 等待的辅助窗口都确认（关闭）之后做什么。
+#[derive(Debug)]
+enum Then {
+    CloseMain,
+    Report(tokio::sync::oneshot::Sender<bool>),
+}
+
+#[derive(Debug)]
+struct Pending {
+    waiting: BTreeSet<String>,
+    then: Then,
 }
 
 #[derive(Debug, Default)]
 struct Windows {
     slots: HashMap<String, Slot>,
-    /// 主窗口的关闭正在等待辅助窗口逐个确认。
-    exiting: bool,
+    /// 正在等待辅助窗口逐个确认。
+    exiting: Option<Pending>,
 }
 
 impl Windows {
-    fn dirty_followers(&self) -> Vec<String> {
+    fn dirty_auxiliaries(&self, scope: Scope) -> Vec<String> {
         let mut labels: Vec<String> = self
             .slots
             .iter()
-            .filter(|(label, slot)| *label != MAIN && slot.follows_main && slot.guard.dirty)
+            .filter(|(label, slot)| {
+                *label != MAIN && slot.guard.dirty && (scope == Scope::All || slot.follows_main)
+            })
             .map(|(label, _)| label.clone())
             .collect();
         labels.sort();
         labels
     }
 
-    fn request(&mut self, label: &str) -> Close {
+    fn wait(&mut self, labels: &[String], then: Then) {
+        self.exiting = Some(Pending {
+            waiting: labels.iter().cloned().collect(),
+            then,
+        });
+    }
+
+    /// 关闭请求。主窗口按 `scope` 先等辅助窗口；辅助窗口只按自己的状态决定。
+    fn request(&mut self, label: &str, scope: Scope) -> Outcome {
         if label == MAIN {
-            let followers = self.dirty_followers();
-            if !followers.is_empty() {
-                self.exiting = true;
-                return Close::Followers(followers);
+            let waiting = self.dirty_auxiliaries(scope);
+            if !waiting.is_empty() {
+                self.wait(&waiting, Then::CloseMain);
+                return Outcome::Wait(waiting);
             }
         }
         match self.slots.get_mut(label) {
-            Some(slot) => Close::Decide(slot.guard.request()),
-            None => Close::Decide(Decision::Allow),
+            Some(slot) => Outcome::Decide(slot.guard.request()),
+            None => Outcome::Decide(Decision::Allow),
         }
     }
 
-    fn resolve(&mut self, label: &str, id: u64, proceed: bool) -> bool {
-        let Some(slot) = self.slots.get_mut(label) else {
-            return false;
-        };
-        let current = slot.guard.pending == Some(id);
-        let close = slot.guard.resolve(id, proceed);
-        if current && !proceed && label != MAIN {
-            self.exiting = false;
+    /// 界面对询问的回答。返回 `None` 表示过期的回答；用户取消时中止正在进行的汇总询问。
+    fn resolve(&mut self, label: &str, id: u64, proceed: bool) -> Option<bool> {
+        let slot = self.slots.get_mut(label)?;
+        if slot.guard.pending != Some(id) {
+            return None;
         }
-        close
+        slot.guard.resolve(id, proceed);
+        if !proceed
+            && let Some(pending) = self.exiting.take_if(|p| p.waiting.contains(label))
+            && let Then::Report(done) = pending.then
+        {
+            let _ = done.send(false);
+        }
+        Some(proceed)
     }
 
-    /// 窗口销毁后移除登记。返回主窗口是否可以继续关闭：辅助窗口都已确认或关闭。
+    /// 窗口销毁后移除登记。返回主窗口是否可以继续关闭：等待的辅助窗口都已确认或关闭。
     fn destroyed(&mut self, label: &str) -> bool {
         self.slots.remove(label);
         if label == MAIN {
-            self.exiting = false;
+            self.exiting.take_if(|p| matches!(p.then, Then::CloseMain));
             return false;
         }
-        if self.exiting && self.dirty_followers().is_empty() {
-            self.exiting = false;
-            return true;
+        let Some(pending) = &mut self.exiting else {
+            return false;
+        };
+        pending.waiting.remove(label);
+        if !pending.waiting.is_empty() {
+            return false;
         }
-        false
+        match self.exiting.take().map(|p| p.then) {
+            Some(Then::CloseMain) => true,
+            Some(Then::Report(done)) => {
+                let _ = done.send(true);
+                false
+            }
+            None => false,
+        }
+    }
+}
+
+/// 关闭主窗口的完整决策：开启“关闭时最小化到托盘”时只隐藏，不询问保存（界面与未保存的修改都留在内存中，
+/// 辅助窗口保持打开）；托盘“退出”先让所有辅助窗口询问；否则只等随主窗口关闭的辅助窗口。
+fn decide(closing: Option<&mut Closing>, windows: &mut Windows, label: &str) -> Outcome {
+    if label != MAIN {
+        return windows.request(label, Scope::Followers);
+    }
+    match closing.map(Closing::request) {
+        Some(tray::Close::Hide { hint }) => Outcome::Hide { hint },
+        Some(tray::Close::Quit) => windows.request(MAIN, Scope::All),
+        Some(tray::Close::Proceed) | None => windows.request(MAIN, Scope::Followers),
     }
 }
 
 /// 各窗口汇报的“有未保存修改”状态与关闭确认流程。
 ///
 /// 每个窗口各自登记、各自询问。关闭辅助窗口只询问该窗口；关闭主窗口时，
-/// 随主窗口关闭的辅助窗口中有未保存修改的先逐个询问，全部确认后主窗口再按自己的状态询问。
+/// 随主窗口关闭的辅助窗口中有未保存修改的先各自询问，全部确认后主窗口再按自己的状态询问。
+/// 退出应用（托盘“退出”、安装更新）时，所有有未保存修改的辅助窗口都先询问，任一取消则不退出。
 #[derive(Clone, Default)]
 pub struct Unsaved(Arc<Mutex<Windows>>);
 
@@ -214,18 +279,31 @@ impl Unsaved {
         }
     }
 
-    /// 发起操作的窗口已自行询问过，只检查其他窗口。
-    pub fn ensure_others_saved(&self, label: &str) -> Result<(), Text> {
-        let others: Vec<String> = self
-            .dirty_windows()
-            .into_iter()
-            .filter(|other| other != label)
-            .collect();
-        if others.is_empty() {
-            Ok(())
-        } else {
-            Err(text!("unsaved.othersPending"))
-        }
+    /// 该窗口有未保存的修改。
+    pub fn dirty_window(&self, label: &str) -> bool {
+        self.windows()
+            .slots
+            .get(label)
+            .is_some_and(|slot| slot.guard.dirty)
+    }
+
+    /// 退出应用前（安装更新，或主窗口已关闭时从托盘退出）调用：有未保存修改的辅助窗口各自询问并关闭。
+    /// 全部确认后返回 `true`；任一窗口选择取消返回 `false`，已确认的窗口已经关闭。
+    /// 主窗口不在其中，由调用方自行询问。
+    pub async fn confirm_auxiliaries<R: Runtime>(&self, app: &tauri::AppHandle<R>) -> bool {
+        let (labels, done) = {
+            let mut windows = self.windows();
+            let labels = windows.dirty_auxiliaries(Scope::All);
+            if labels.is_empty() {
+                return true;
+            }
+            let (report, done) = tokio::sync::oneshot::channel();
+            windows.wait(&labels, Then::Report(report));
+            (labels, done)
+        };
+        tracing::info!(windows = ?labels, "退出应用前，先询问有未保存修改的辅助窗口");
+        ask(app, &labels);
+        done.await.unwrap_or(false)
     }
 
     fn set_dirty(&self, label: &str, dirty: bool) -> bool {
@@ -261,26 +339,39 @@ impl Unsaved {
         window.on_window_event(move |event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 let label = handle.label().to_owned();
-                let close = state.windows().request(&label);
-                match close {
-                    Close::Followers(labels) => {
+                let tray = handle.try_state::<Tray>();
+                let outcome = decide(
+                    tray.as_ref().map(|t| t.closing()).as_deref_mut(),
+                    &mut state.windows(),
+                    &label,
+                );
+                match outcome {
+                    Outcome::Hide { hint } => {
+                        api.prevent_close();
+                        tray::hide(&handle, hint);
+                    }
+                    Outcome::Wait(labels) => {
                         api.prevent_close();
                         tracing::info!(windows = ?labels, "关闭主窗口前，先询问有未保存修改的辅助窗口");
-                        for label in labels {
-                            if let Some(window) = handle.get_webview_window(&label) {
-                                close_window(&window);
-                            }
-                        }
+                        ask(handle.app_handle(), &labels);
                     }
-                    Close::Decide(decision) => state.decide(&handle, api, decision),
+                    Outcome::Decide(decision) => state.decide(&handle, api, decision),
                 }
             }
             WindowEvent::Destroyed => {
-                if state.windows().destroyed(handle.label())
-                    && let Some(main) = handle.get_webview_window(MAIN)
-                {
+                let label = handle.label();
+                let close_main = state.windows().destroyed(label);
+                if close_main && let Some(main) = handle.get_webview_window(MAIN) {
                     tracing::info!("辅助窗口均已确认，继续关闭主窗口");
                     close_window(&main);
+                }
+                if label == MAIN
+                    && handle
+                        .try_state::<Tray>()
+                        .is_some_and(|tray| tray.closing().quitting())
+                {
+                    tracing::info!("从托盘退出，主窗口已关闭，退出应用");
+                    handle.app_handle().exit(0);
                 }
             }
             _ => {}
@@ -342,6 +433,19 @@ impl Unsaved {
     }
 }
 
+/// 让这些窗口各自询问：切到前台后发出关闭请求，有未保存修改的窗口由界面询问。
+fn ask<R: Runtime>(app: &tauri::AppHandle<R>, labels: &[String]) {
+    for label in labels {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window
+                .unminimize()
+                .and_then(|_| window.show())
+                .and_then(|_| window.set_focus());
+            close_window(&window);
+        }
+    }
+}
+
 /// 关闭请求只发给对应窗口，其他窗口的界面收不到。
 fn request_close<R: Runtime>(window: &WebviewWindow<R>, id: u64) -> tauri::Result<()> {
     window.emit_to(
@@ -387,9 +491,18 @@ pub async fn window_close_resolve(
     request: u64,
     proceed: bool,
 ) -> Result<(), Text> {
-    if state.windows().resolve(window.label(), request, proceed) {
-        tracing::info!(window = window.label(), request, "已确认关闭窗口");
-        close_window(&window);
+    let resolved = state.windows().resolve(window.label(), request, proceed);
+    match resolved {
+        Some(true) => {
+            tracing::info!(window = window.label(), request, "已确认关闭窗口");
+            close_window(&window);
+        }
+        Some(false) => {
+            if let Some(tray) = window.try_state::<Tray>() {
+                tray.closing().stay();
+            }
+        }
+        None => {}
     }
     Ok(())
 }
@@ -514,6 +627,27 @@ mod tests {
         state
     }
 
+    fn close(state: &Unsaved, closing: Option<&mut Closing>, label: &str) -> Outcome {
+        decide(closing, &mut state.windows(), label)
+    }
+
+    /// 窗口界面收到询问后的回答：确认时随后窗口销毁。
+    fn answer(state: &Unsaved, label: &str, proceed: bool) -> bool {
+        let Outcome::Decide(Decision::Ask(id)) = close(state, None, label) else {
+            panic!("{label} 应询问自己的界面");
+        };
+        state.with(label, |guard| guard.ack(id));
+        let resolved = state.windows().resolve(label, id, proceed);
+        assert_eq!(resolved, Some(proceed));
+        proceed && state.windows().destroyed(label)
+    }
+
+    fn tray(hide: bool) -> Closing {
+        let mut closing = Closing::default();
+        closing.set_hide(hide);
+        closing
+    }
+
     #[test]
     fn rust_side_operations_are_refused_while_any_window_is_dirty() {
         let state = registered(&[(MAIN, false), ("aux-note-1", true)]);
@@ -525,8 +659,8 @@ mod tests {
         assert!(state.ensure_saved().is_ok());
         state.set_dirty("aux-note-1", true);
         assert!(state.ensure_saved().is_err());
-        assert!(state.ensure_others_saved("aux-note-1").is_ok());
-        assert!(state.ensure_others_saved(MAIN).is_err());
+        assert!(state.dirty_window("aux-note-1"));
+        assert!(!state.dirty_window(MAIN));
         assert_eq!(state.dirty_windows(), ["aux-note-1"]);
         assert!(!state.set_dirty("unknown", true), "未登记的窗口不记录");
     }
@@ -536,15 +670,24 @@ mod tests {
         let state = registered(&[(MAIN, false), ("aux-note-1", true)]);
         state.set_dirty(MAIN, true);
         assert_eq!(
-            state.windows().request("aux-note-1"),
-            Close::Decide(Decision::Allow)
+            close(&state, None, "aux-note-1"),
+            Outcome::Decide(Decision::Allow)
         );
         state.set_dirty("aux-note-1", true);
-        assert!(matches!(
-            state.windows().request("aux-note-1"),
-            Close::Decide(Decision::Ask(_))
-        ));
-        assert!(!state.windows().exiting);
+        let mut closing = tray(true);
+        assert!(
+            matches!(
+                close(&state, Some(&mut closing), "aux-note-1"),
+                Outcome::Decide(Decision::Ask(_))
+            ),
+            "辅助窗口不隐藏到托盘"
+        );
+        assert!(state.windows().exiting.is_none());
+        assert_eq!(
+            closing.request(),
+            tray::Close::Hide { hint: true },
+            "关闭辅助窗口不消耗主窗口的首次提示"
+        );
     }
 
     #[test]
@@ -559,39 +702,33 @@ mod tests {
         state.set_dirty("aux-tool-1", true);
         state.set_dirty(MAIN, true);
         assert_eq!(
-            state.windows().request(MAIN),
-            Close::Followers(vec!["aux-note-2".into()]),
+            close(&state, None, MAIN),
+            Outcome::Wait(vec!["aux-note-2".into()]),
             "不随主窗口关闭的窗口不参与"
         );
-        let Close::Decide(Decision::Ask(id)) = state.windows().request("aux-note-2") else {
-            panic!("辅助窗口应询问自己的界面");
-        };
-        state.with("aux-note-2", |guard| guard.ack(id));
-        assert!(state.windows().resolve("aux-note-2", id, true));
         assert!(!state.windows().destroyed("aux-note-1"), "仍有待确认的窗口");
-        state.set_dirty("aux-note-2", false);
         assert!(
-            state.windows().destroyed("aux-note-2"),
+            answer(&state, "aux-note-2", true),
             "全部确认后继续关闭主窗口"
         );
         assert!(matches!(
-            state.windows().request(MAIN),
-            Close::Decide(Decision::Ask(_))
+            close(&state, None, MAIN),
+            Outcome::Decide(Decision::Ask(_))
         ));
     }
 
     #[test]
     fn cancelling_in_a_follower_keeps_the_main_window_open() {
-        let state = registered(&[(MAIN, false), ("aux-note-1", true)]);
+        let state = registered(&[(MAIN, false), ("aux-note-1", true), ("aux-note-2", true)]);
         state.set_dirty("aux-note-1", true);
-        assert!(matches!(state.windows().request(MAIN), Close::Followers(_)));
-        let Close::Decide(Decision::Ask(id)) = state.windows().request("aux-note-1") else {
-            panic!("辅助窗口应询问自己的界面");
-        };
-        state.with("aux-note-1", |guard| guard.ack(id));
-        assert!(!state.windows().resolve("aux-note-1", id, false));
-        assert!(!state.windows().exiting);
-        assert!(!state.windows().destroyed("aux-other"));
+        state.set_dirty("aux-note-2", true);
+        assert!(matches!(close(&state, None, MAIN), Outcome::Wait(_)));
+        assert!(!answer(&state, "aux-note-1", false));
+        assert!(state.windows().exiting.is_none());
+        assert!(
+            !answer(&state, "aux-note-2", true),
+            "取消之后，其他窗口确认关闭不再触发主窗口关闭"
+        );
     }
 
     #[test]
@@ -600,10 +737,155 @@ mod tests {
         state.set_dirty("aux-note-1", true);
         state.windows().destroyed("aux-note-1");
         assert!(state.ensure_saved().is_ok());
+        assert_eq!(close(&state, None, MAIN), Outcome::Decide(Decision::Allow));
+    }
+
+    #[test]
+    fn closing_to_the_tray_hides_the_main_window_without_asking_and_keeps_auxiliary_windows() {
+        let state = registered(&[(MAIN, false), ("aux-note-1", true)]);
+        state.set_dirty(MAIN, true);
+        state.set_dirty("aux-note-1", true);
+        let mut closing = tray(true);
         assert_eq!(
-            state.windows().request(MAIN),
-            Close::Decide(Decision::Allow)
+            close(&state, Some(&mut closing), MAIN),
+            Outcome::Hide { hint: true }
         );
+        assert_eq!(
+            close(&state, Some(&mut closing), MAIN),
+            Outcome::Hide { hint: false }
+        );
+        assert!(state.windows().exiting.is_none(), "隐藏不询问辅助窗口");
+        assert_eq!(
+            state.dirty_windows(),
+            ["aux-note-1", MAIN],
+            "隐藏不丢弃修改"
+        );
+    }
+
+    #[test]
+    fn without_the_tray_option_closing_asks_or_exits_as_before() {
+        let state = registered(&[(MAIN, false)]);
+        let mut closing = tray(false);
+        assert_eq!(
+            close(&state, Some(&mut closing), MAIN),
+            Outcome::Decide(Decision::Allow)
+        );
+        state.set_dirty(MAIN, true);
+        assert!(matches!(
+            close(&state, Some(&mut closing), MAIN),
+            Outcome::Decide(Decision::Ask(_))
+        ));
+    }
+
+    #[test]
+    fn quitting_from_the_tray_asks_every_auxiliary_window_then_the_main_window() {
+        let state = registered(&[(MAIN, false), ("aux-note-1", true), ("aux-tool-1", false)]);
+        state.set_dirty(MAIN, true);
+        state.set_dirty("aux-note-1", true);
+        state.set_dirty("aux-tool-1", true);
+        let mut closing = tray(true);
+        closing.quit();
+        assert_eq!(
+            close(&state, Some(&mut closing), MAIN),
+            Outcome::Wait(vec!["aux-note-1".into(), "aux-tool-1".into()]),
+            "退出应用时不随主窗口关闭的窗口也要先确认"
+        );
+        assert!(!answer(&state, "aux-note-1", true));
+        assert!(answer(&state, "aux-tool-1", true));
+        let Outcome::Decide(Decision::Ask(id)) = close(&state, Some(&mut closing), MAIN) else {
+            panic!("辅助窗口确认后询问主窗口");
+        };
+        state.with(MAIN, |guard| guard.ack(id));
+        assert_eq!(
+            close(&state, Some(&mut closing), MAIN),
+            Outcome::Decide(Decision::Remind(id)),
+            "确认期间再次关闭只提醒"
+        );
+        assert_eq!(state.windows().resolve(MAIN, id, true), Some(true));
+        assert_eq!(
+            close(&state, Some(&mut closing), MAIN),
+            Outcome::Decide(Decision::Allow)
+        );
+        assert!(closing.quitting(), "主窗口销毁后据此退出应用");
+    }
+
+    #[test]
+    fn cancelling_a_tray_quit_in_any_window_keeps_running_and_returns_to_hiding() {
+        let state = registered(&[(MAIN, false), ("aux-tool-1", false)]);
+        state.set_dirty("aux-tool-1", true);
+        let mut closing = tray(true);
+        closing.request();
+        closing.quit();
+        assert!(matches!(
+            close(&state, Some(&mut closing), MAIN),
+            Outcome::Wait(_)
+        ));
+        assert!(!answer(&state, "aux-tool-1", false));
+        assert!(state.windows().exiting.is_none());
+        closing.stay();
+        assert_eq!(
+            close(&state, Some(&mut closing), MAIN),
+            Outcome::Hide { hint: false }
+        );
+
+        state.set_dirty("aux-tool-1", false);
+        state.set_dirty(MAIN, true);
+        closing.quit();
+        let Outcome::Decide(Decision::Ask(id)) = close(&state, Some(&mut closing), MAIN) else {
+            panic!("托盘退出应询问主窗口");
+        };
+        assert_eq!(state.windows().resolve(MAIN, id, false), Some(false));
+        closing.stay();
+        assert_eq!(
+            close(&state, Some(&mut closing), MAIN),
+            Outcome::Hide { hint: false }
+        );
+    }
+
+    #[test]
+    fn quitting_from_the_tray_without_changes_exits_directly() {
+        let state = registered(&[(MAIN, false), ("aux-tool-1", false)]);
+        let mut closing = tray(true);
+        closing.quit();
+        assert_eq!(
+            close(&state, Some(&mut closing), MAIN),
+            Outcome::Decide(Decision::Allow)
+        );
+    }
+
+    #[test]
+    fn exiting_for_an_update_waits_for_every_dirty_auxiliary_window() {
+        let state = registered(&[(MAIN, false), ("aux-note-1", true), ("aux-tool-1", false)]);
+        state.set_dirty(MAIN, true);
+        state.set_dirty("aux-note-1", true);
+        state.set_dirty("aux-tool-1", true);
+        let labels = state.windows().dirty_auxiliaries(Scope::All);
+        assert_eq!(labels, ["aux-note-1", "aux-tool-1"], "主窗口由界面自己询问");
+
+        let (report, mut done) = tokio::sync::oneshot::channel();
+        state.windows().wait(&labels, Then::Report(report));
+        assert!(!answer(&state, "aux-note-1", true));
+        assert!(done.try_recv().is_err(), "仍有窗口未确认");
+        assert!(!answer(&state, "aux-tool-1", true), "不关闭主窗口");
+        assert_eq!(done.try_recv(), Ok(true));
+
+        let state = registered(&[(MAIN, false), ("aux-note-1", true), ("aux-tool-1", false)]);
+        state.set_dirty("aux-note-1", true);
+        state.set_dirty("aux-tool-1", true);
+        let (report, mut done) = tokio::sync::oneshot::channel();
+        let labels = state.windows().dirty_auxiliaries(Scope::All);
+        state.windows().wait(&labels, Then::Report(report));
+        assert!(!answer(&state, "aux-tool-1", false));
+        assert_eq!(done.try_recv(), Ok(false), "任一窗口取消即不安装");
+    }
+
+    #[test]
+    fn stale_answers_do_not_cancel_an_exit() {
+        let state = registered(&[(MAIN, false), ("aux-note-1", true)]);
+        state.set_dirty("aux-note-1", true);
+        assert!(matches!(close(&state, None, MAIN), Outcome::Wait(_)));
+        assert_eq!(state.windows().resolve("aux-note-1", 99, false), None);
+        assert!(state.windows().exiting.is_some());
     }
 
     #[test]

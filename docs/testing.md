@@ -61,6 +61,7 @@ pnpm smoke:run -g "设置页"     # 只运行标题匹配的用例
 | `LY_DESKTOP_DATA_DIR` | `<临时目录>\data` | 应用的数据目录，见下文 |
 | `WEBVIEW2_USER_DATA_FOLDER` | `<临时目录>\webview` | WebView2 的缓存与浏览器进程隔离，不碰默认的 `<本地数据目录>\<应用标识>\EBWebView`，也不与正在运行的开发版共用浏览器进程 |
 | `LY_DESKTOP_BROWSER_ARGS` | `--remote-debugging-port=0` | 调试构建把它追加到主窗口的浏览器参数，WebView2 自选空闲端口开放 CDP，端口写入 `EBWebView\DevToolsActivePort` |
+| `LY_DESKTOP_TRAY_AUTOSTART` | 用例按需设置（`Workspace.variables`），如 `tray` | 调试构建临时开启[托盘与开机自启动](tray-autostart.md#调试与测试)，产品配置保持默认关闭 |
 
 调试端口不经 WebView2 自己的 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 传入：在 GitHub 的 Windows 运行器上，WebView2 没有采用这个环境变量追加的参数（同一做法在开发机上生效），应用正常启动却始终不开放端口。`LY_DESKTOP_BROWSER_ARGS` 只在调试构建（`debug_assertions`）中生效，值为空时视同未设置，正式版忽略它。设置后主窗口的浏览器参数为配置值（未配置时为 wry 的默认值）加上该变量的内容。
 
@@ -86,6 +87,7 @@ pnpm smoke:run -g "设置页"     # 只运行标题匹配的用例
 | 启动失败 | 设置文件版本过高时原因写入日志与标准错误；只剩“无法启动应用”对话框，主窗口被隐藏；关闭对话框后进程以 1 退出 |
 | 在新窗口中打开备注 | 备注窗口打开且绑定当前项目，再次打开复用同一窗口；未保存时关闭只在该窗口询问，保存后关闭，主窗口不受影响；`window-state.json` 为第 2 版并含 `note`；重开后位置保留，关闭主窗口以 0 退出 |
 | 关闭主窗口时的汇总询问 | 备注窗口有未保存修改时先在备注窗口询问：取消则两个窗口都保留；选择“不保存”则一并关闭、以 0 退出且备注没有写入 |
+| 托盘与辅助窗口 | 经环境变量开启托盘与“关闭时最小化到托盘”，备注窗口有未保存修改时关闭主窗口：主窗口隐藏、备注窗口保留且不询问，修改仍在；再次启动恢复主窗口；关闭托盘选项后关主窗口先在备注窗口询问，选择“不保存”后以 0 退出（[tray.spec.ts](../smoke/tray.spec.ts)） |
 | 以协议链接启动 | 应用未运行时，启动参数中的 `open-note` 链接打开备注窗口；未登记的动作和不合规的参数写入日志后忽略 |
 | 运行时收到协议链接 | 第二个进程转交链接后以 0 退出；已运行的应用按 `open-project` 切换项目，按 `open-note` 打开对应项目的备注窗口 |
 

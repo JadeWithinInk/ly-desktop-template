@@ -80,6 +80,14 @@ export type UploadStatus = {
 };
 export const diagnosticsUploadModule = "diagnostics-upload";
 export type Mcp = { enabled: boolean; port: number; url: string | null };
+export type TrayAutostart = {
+  tray: boolean;
+  autostart: boolean;
+  closeToTray: boolean;
+  launchAtLogin: boolean;
+  startHidden: boolean;
+  notice: "enabledElsewhere" | "removedElsewhere" | "disabledBySystem" | null;
+};
 export type UpdateChannel = "stable" | "beta";
 export type Update = {
   status: "unconfigured" | "current" | "available";

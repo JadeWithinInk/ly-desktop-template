@@ -292,6 +292,8 @@ export class DesktopApp {
 
 export class Workspace {
   readonly dataDir: string;
+  // 额外的环境变量，例如用 LY_DESKTOP_TRAY_AUTOSTART 在调试版中开启托盘
+  readonly variables: Record<string, string> = {};
   private readonly webviewDir: string;
   private readonly apps: DesktopApp[] = [];
   private readonly others: { child: ChildProcess; output: string[] }[] = [];
@@ -318,6 +320,7 @@ export class Workspace {
       ...process.env,
       [DATA_DIR_VARIABLE]: this.dataDir,
       WEBVIEW2_USER_DATA_FOLDER: this.webviewDir,
+      ...this.variables,
     };
     delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
     delete env[BROWSER_ARGS_VARIABLE];

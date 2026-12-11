@@ -20,6 +20,24 @@ export const settings = {
         "No project is open. Open or create a project to change project settings.",
     },
   },
+  tray: {
+    title: "Background and startup",
+    description:
+      "Keep running in the notification area after the window is closed, or start automatically when you sign in to Windows.",
+    closeToTray: "Minimize to tray when closing the window",
+    closeToTrayHint:
+      "When on, the close button only hides the window and background tasks keep running. Click the tray icon to restore the window, or right-click it and choose “Quit” to exit completely.",
+    launchAtLogin: "Start automatically when I sign in to Windows",
+    startHidden: "Start minimized to tray",
+    startHiddenHint:
+      "Applies only when the app starts automatically at sign-in. Opening the app yourself still shows the window.",
+    enabledElsewhere:
+      "Start at sign-in was turned on outside the app (for example, by reinstalling or another tool). Settings were updated to match.",
+    removedElsewhere:
+      "The startup entry was removed outside the app. Settings were updated to Off.",
+    disabledBySystem:
+      "Start at sign-in was disabled under Startup apps in Task Manager or Windows Settings. Settings were updated to Off; turning it on here also re-enables it in Windows.",
+  },
   mcp: {
     title: "Local MCP",
     description:
