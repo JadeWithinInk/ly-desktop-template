@@ -2,12 +2,12 @@
 
 mod crash;
 mod diagnostics;
-mod example_note;
-mod example_settings;
 mod instance;
+mod invoke;
 mod licensing;
 mod logging;
 mod mcp;
+mod product;
 mod projects;
 mod settings;
 mod tasks;
@@ -40,6 +40,46 @@ struct RuntimeConfig {
 fn app_info(state: tauri::State<AppInfo>) -> AppInfo {
     state.inner().clone()
 }
+
+fn commands() -> invoke::Commands {
+    invoke::commands![
+        app_info,
+        settings::get_settings,
+        settings::set_theme,
+        settings::set_update_channel,
+        settings::module_settings_get,
+        settings::module_settings_set,
+        settings::project_settings_get,
+        settings::project_settings_set,
+        logging::open_current_log,
+        crash::log_frontend_error,
+        diagnostics::diagnostics_export,
+        mcp::mcp_status,
+        mcp::mcp_configure,
+        updates::update_check,
+        updates::update_install,
+        updates::update_progress,
+        licensing::license_status,
+        licensing::license_activate,
+        licensing::license_sync,
+        tasks::tasks_list,
+        tasks::tasks_cancel,
+        tasks::tasks_clear,
+        unsaved::unsaved_report,
+        unsaved::window_close_ack,
+        unsaved::window_close_resolve,
+        projects::projects_list,
+        projects::projects_create,
+        projects::projects_rename,
+        projects::projects_switch,
+        projects::projects_delete,
+        projects::projects_copy,
+        projects::projects_import,
+        projects::projects_export,
+        projects::projects_take_imported,
+    ]
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let app = tauri::Builder::default()
@@ -59,29 +99,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let unsaved = unsaved::Unsaved::default();
             unsaved::attach_main(app.handle(), &unsaved);
             app.manage(unsaved);
-            let preferences = settings::Registry::default()
-                .module::<example_settings::ExampleSettings>()
-                .project_module::<example_settings::ExampleProjectSettings>()
-                .open(&root)?;
-            let projects = projects::Registry::default()
-                .module::<example_note::NoteData>()
-                .open(&root)?;
+            let preferences = product::settings(settings::Registry::default()).open(&root)?;
+            let projects = product::projects(projects::Registry::default()).open(&root)?;
             projects::forward_changes(app.handle(), &projects);
             let tasks = tasks::Tasks::new(projects.clone());
             tasks::forward_changes(app.handle(), &tasks);
-            let server = mcp::Mcp::new(projects.clone(), tasks.clone());
+            let server = mcp::Mcp::new(projects.clone(), tasks.clone(), product::mcp_tools());
             if let Err(e) = tauri::async_runtime::block_on(server.restore(&preferences)) {
                 tracing::warn!(reason=%e,"无法恢复 MCP 监听");
             }
-            app.manage(
-                diagnostics::Registry::default()
-                    .module(example_note::NoteDiagnostics(projects.clone()))
-                    .build()?,
-            );
             app.manage(server);
             app.manage(preferences);
             app.manage(projects);
             app.manage(tasks);
+            app.manage(
+                product::diagnostics(diagnostics::Registry::default(), app.handle()).build()?,
+            );
             // 运行时的 app.config() 由 tauri-codegen 生成，其中 bundle.fileAssociations 恒为空
             let bundled: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json"))?;
             app.manage(projects::Packages::new(projects::PackageType::from_config(
@@ -114,47 +147,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 data_dir: root,
                 log_dir,
             });
+            product::setup(app.handle())?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            app_info,
-            settings::get_settings,
-            settings::set_theme,
-            settings::set_update_channel,
-            settings::module_settings_get,
-            settings::module_settings_set,
-            settings::project_settings_get,
-            settings::project_settings_set,
-            logging::open_current_log,
-            crash::log_frontend_error,
-            diagnostics::diagnostics_export,
-            mcp::mcp_status,
-            mcp::mcp_configure,
-            updates::update_check,
-            updates::update_install,
-            updates::update_progress,
-            licensing::license_status,
-            licensing::license_activate,
-            licensing::license_sync,
-            example_note::example_note_read,
-            example_note::example_note_write,
-            example_note::example_report_start,
-            tasks::tasks_list,
-            tasks::tasks_cancel,
-            tasks::tasks_clear,
-            unsaved::unsaved_report,
-            unsaved::window_close_ack,
-            unsaved::window_close_resolve,
-            projects::projects_list,
-            projects::projects_create,
-            projects::projects_rename,
-            projects::projects_switch,
-            projects::projects_delete,
-            projects::projects_copy,
-            projects::projects_import,
-            projects::projects_export,
-            projects::projects_take_imported
-        ])
+        .invoke_handler(invoke::handler(commands(), product::commands())?)
         .build(tauri::generate_context!())?;
     let root = instance::data_dir(&app.path().app_local_data_dir()?)?;
     let acquired = tauri::async_runtime::block_on(instance::acquire(
@@ -181,5 +177,15 @@ fn main() {
             .set_level(rfd::MessageLevel::Error)
             .show();
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn framework_and_product_command_names_are_distinct() {
+        super::invoke::handler(super::commands(), super::product::commands())
+            .map(|_| ())
+            .unwrap();
     }
 }

@@ -4,7 +4,7 @@
 
 ## 注册业务工具
 
-在派生应用的 [mcp.rs](../src-tauri/src/mcp.rs) 中为 AppTools 声明 rmcp 工具路由，再从 product_tools 返回该路由。以下示例为业务注册提供入口：
+在产品区为 `AppTools` 声明 rmcp 工具路由，再从产品入口 [product/mod.rs](../src-tauri/src/product/mod.rs) 的 `mcp_tools` 返回该路由，框架文件 [mcp.rs](../src-tauri/src/mcp.rs) 不用改。模板的 `mcp_tools` 返回空路由。以下示例为业务注册提供入口：
 
 ```rust
 #[rmcp::tool_router(router = application_routes)]
@@ -15,7 +15,7 @@ impl AppTools {
     }
 }
 
-fn product_tools() -> ToolRouter<AppTools> {
+pub fn mcp_tools() -> ToolRouter<AppTools> {
     AppTools::application_routes()
 }
 ```

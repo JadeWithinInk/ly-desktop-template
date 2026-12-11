@@ -1,4 +1,4 @@
-use crate::example_settings::ExampleProjectSettings;
+use super::example_settings::ExampleProjectSettings;
 use crate::projects::{ProjectContext, ProjectModule, Projects, atomic_file};
 use crate::tasks::{NewTask, TaskHandle, Tasks};
 use serde::Serialize;

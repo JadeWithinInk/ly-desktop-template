@@ -146,6 +146,7 @@ impl ProjectContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde::{Deserialize, Serialize};
     use std::fs::File;
     use tempfile::tempdir;
     use zip::ZipArchive;
@@ -272,9 +273,34 @@ mod tests {
         );
     }
 
+    #[derive(Serialize, Deserialize)]
+    #[serde(default, rename_all = "camelCase")]
+    struct Report {
+        report_title: String,
+    }
+
+    impl Default for Report {
+        fn default() -> Self {
+            Self {
+                report_title: "示例报告".into(),
+            }
+        }
+    }
+
+    impl crate::settings::ModuleSettings for Report {
+        const NAME: &'static str = "example-report";
+
+        fn validate(&self) -> Result<(), String> {
+            if self.report_title.is_empty() {
+                Err("标题不能为空".into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
     #[test]
     fn project_settings_travel_with_copy_and_package_but_backups_stay() {
-        use crate::example_settings::ExampleProjectSettings as Report;
         let data = tempdir().unwrap();
         let backup = tempdir().unwrap();
         let hub = Projects::open(data.path()).unwrap();

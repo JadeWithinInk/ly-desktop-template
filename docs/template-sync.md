@@ -63,7 +63,7 @@ pnpm sync-template --ref v0.3.0
 
 1. fetch 模板的 `--ref`，目标提交已包含在当前分支中时直接退出。
 2. 从当前分支新建同步分支，首次接入时先建立共同历史。
-3. `git merge --no-ff --no-commit` 合并目标提交，然后按下一节处理冲突。
+3. `git merge --no-ff --no-commit` 合并目标提交，然后按下一节处理冲突与产品区文件。
 4. 用 `template.json` 的身份重新应用初始化脚本的改名逻辑，把合并后被模板带回的身份字段改回产品的值。
 5. 更新 `template.json` 的 `syncedTo`。没有剩余冲突时提交合并，否则保留合并状态并列出待办。
 
@@ -75,6 +75,9 @@ pnpm sync-template --ref v0.3.0
 | --- | --- |
 | 身份文件（`package.json`、`Cargo.toml`、`Cargo.lock`、`tauri.conf.json`、`index.html`） | 把合并基点、产品、模板三个版本都套上产品身份后再做三方合并。产品只在身份字段上与模板不同时，冲突自动消失；产品还有其他改动并与模板相冲突时，留下的冲突标记只包含真正的分歧 |
 | 产品已删除、模板仍有修改（modify/delete） | 保留删除并列出这些文件。示例模块删除后的常见情形；若模板对示例的修改反映了框架用法的变化，对照着改自己的模块 |
+| 产品区（`src/product/`、`src-tauri/src/product/`）中产品改过的文件 | 无论是否冲突、文本能否自动合并，都保留产品版本并列出这些文件，附查看模板改动的 `git diff` 命令。模板在产品区的改动是示例的变化，按需移植 |
+| 产品区中产品没改过的文件 | 正常合并，即取模板的新版本 |
+| 模板在产品区新增的文件 | 照常加入并单独列出，按需保留或删除。新增的示例需要在产品入口登记才会生效 |
 | 图标（`identity.icon` 为 `custom`） | 保留产品图标 |
 | 锁文件 `pnpm-lock.yaml`、`src-tauri/Cargo.lock` | 暂取模板版本，不做文本合并。解决 `package.json`、`Cargo.toml` 的冲突后运行 `pnpm install` 与 `cargo update -w --manifest-path src-tauri/Cargo.toml` 补齐产品自己的依赖，再 `git add` |
 | 其他双方修改、模板删除而产品修改、双方新增 | 留冲突标记，人工处理 |
@@ -95,11 +98,13 @@ pnpm sync-template --ref v0.3.0
 
 | 区域 | 路径 | 约定 |
 | --- | --- | --- |
-| 框架区 | `src-tauri/src/` 下除示例与产品模块外的文件（`projects/`、`settings/`、`diagnostics/`、`licensing/`、`tasks.rs`、`instance.rs` 等）；`src/app/`（`modules.tsx` 除外）、`src/layout/`、`src/i18n/` 的框架部分、`src/desktop.ts`；`scripts/`、`smoke/desktop.ts`、`.github/workflows/`；`docs/` 中的框架文档 | 不改。确需改动时同步提给模板 |
+| 框架区 | `src-tauri/src/` 下除 `product/` 外的全部文件，包括 `main.rs`、`invoke.rs`、`mcp.rs`；`src/` 下除 `product/` 外的全部文件，包括 `commands.ts`、`desktop.ts`、`src/i18n/locales.ts`、`src/pages/SettingsPage.tsx`；`scripts/`、`smoke/desktop.ts`、`.github/workflows/`；`docs/` 中的框架文档 | 不改。确需改动时同步提给模板 |
 | 产品身份 | 见上表的身份文件与图标 | 由初始化脚本维护，同步时自动回正 |
-| 产品区 | 产品自己的 Rust 模块与页面、`*.messages.ts`、`src/app/modules.tsx`、`src-tauri/updater.json`、`src-tauri/runtime.json`、`CHANGELOG.md`、产品自己的测试与文档 | 自由修改 |
-| 示例模块 | `src-tauri/src/example_note.rs`、`example_settings.rs`、`src/pages/ExamplePage.tsx`、`example.messages.ts` | 产品删除；之后模板对它们的修改按 modify/delete 保留删除 |
-| 共享注册点 | `src-tauri/src/main.rs` 的 `mod`、设置与诊断的 `.module(...)`、`generate_handler!`；`src/commands.ts`；`src/i18n/locales.ts`；`src-tauri/src/mcp.rs` 的 `product_tools`；设置页的示例卡片 | 产品条目集中写成一段，放在框架条目之后，不穿插、不改动框架条目的顺序与格式。模板在框架段增删条目时，Git 通常能自动合并；冲突时保留双方条目 |
+| 产品区 | `src-tauri/src/product/`、`src/product/`：产品模块、页面、设置卡片、命令表与类型、文案，以及产品入口 [product/mod.rs](../src-tauri/src/product/mod.rs) 中的全部注册，见[产品入口](product.md) | 自由修改。同步时产品改过的文件保留产品版本 |
+| 其他产品文件 | `src-tauri/updater.json`、`src-tauri/runtime.json`、`CHANGELOG.md`、产品自己的测试与文档 | 自由修改，同步冲突时人工处理 |
+| 示例模块 | `src-tauri/src/product/example_note.rs`、`example_settings.rs`；`src/product/` 下的 `ExamplePage.tsx`、`ExampleSettings.tsx`、`example.messages.ts`、`types.ts` 中的示例类型 | 产品删除，并从产品入口移除登记；之后模板对它们的修改按 modify/delete 保留删除 |
+
+框架文件中没有产品的注册点，产品新增命令、设置、项目数据、诊断、MCP 工具、页面与文案都只改产品区；模板新增框架条目只改框架文件，两边不会在同一文件上冲突。模板维护者新增条目时放在哪一侧，见[产品入口](product.md#模板维护者框架条目放哪里)。
 
 `README.md` 由产品改写时，同步冲突取产品版本即可（`git checkout --ours README.md`），模板说明的变化看模板仓库。
 
@@ -109,5 +114,5 @@ pnpm sync-template --ref v0.3.0
 - 破坏性变更在 PR 标题前加 `[破坏性]`，并在描述中写下游的迁移步骤。破坏性变更包括：框架 API 或命令签名变化、设置与项目数据格式变化、身份文件结构变化、产品注册方式变化、文件移动或改名。
 - 文件移动或改名单独成一个提交，不同时改内容，便于 Git 识别改名。
 - 身份文件结构（主窗口标签、`bundle.fileAssociations` 等）变化时，在同一 PR 中更新 [product-identity.mjs](../scripts/lib/product-identity.mjs)，否则下游同步时无法自动回正。
-- 新的示例写在独立文件里，产品注册点保持“框架条目在前、产品条目在后”的列表结构。
+- 新的示例写在产品区的独立文件里，在产品入口登记；框架条目不写进产品区。
 - 模板仓库不提交 `template.json`。

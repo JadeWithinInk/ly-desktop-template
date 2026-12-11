@@ -16,7 +16,8 @@ import { Failure, PageHeading, ProjectLink } from "../app/common";
 import { useUndoHistory, useUndoShortcuts } from "../app/editing";
 import { formatShortcut } from "../app/shortcuts";
 import { useUnsavedChanges } from "../app/unsaved";
-import { call, desktop, errorText, type ExampleNote } from "../desktop";
+import { call, desktop, errorText } from "../desktop";
+import type { ExampleNote } from "./types";
 import { useI18n } from "../i18n";
 
 function ProjectNote({ projectId }: { projectId: string }) {

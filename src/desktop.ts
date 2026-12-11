@@ -1,5 +1,9 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { Commands } from "./commands";
+import type {
+  ProductModuleSettings,
+  ProductProjectSettings,
+} from "./product/types";
 
 type Resolved = {
   [K in keyof Commands]: {
@@ -97,8 +101,7 @@ export type Settings = {
   problem?: string | null;
 };
 export type ModuleSettings<T> = { value: T; problem: string | null };
-export type ExampleSettings = { pageSize: number };
-export type ModuleSettingsTable = { example: ExampleSettings };
+export type ModuleSettingsTable = ProductModuleSettings;
 export type ModuleName = keyof ModuleSettingsTable;
 export const moduleSettings = <M extends ModuleName>(module: M) =>
   call("module_settings_get", { module }) as Promise<
@@ -114,8 +117,7 @@ export const saveModuleSettings = <M extends ModuleName>(
 export type ProjectModuleSettings<T> = ModuleSettings<T> & {
   projectId: string;
 };
-export type ExampleProjectSettings = { reportTitle: string };
-export type ProjectSettingsTable = { "example-report": ExampleProjectSettings };
+export type ProjectSettingsTable = ProductProjectSettings;
 export type ProjectModuleName = keyof ProjectSettingsTable;
 export const projectSettings = <M extends ProjectModuleName>(module: M) =>
   call("project_settings_get", { module }) as Promise<
@@ -129,12 +131,6 @@ export const saveProjectSettings = <M extends ProjectModuleName>(
   call("project_settings_set", { projectId, module, value }) as Promise<
     ProjectModuleSettings<ProjectSettingsTable[M]>
   >;
-export type ExampleNote = {
-  projectId: string;
-  text: string;
-  savedHereAt: string | null;
-  report: string | null;
-};
 export type TaskStatus = "running" | "succeeded" | "failed" | "cancelled";
 export type Task = {
   id: number;
