@@ -14,6 +14,7 @@ import type {
   Theme,
   Update,
   UpdateChannel,
+  UploadStatus,
   UpdateProgress,
 } from "./desktop";
 import type { ProductCommands } from "./product/commands";
@@ -53,6 +54,16 @@ export type FrameworkCommands = {
     result: null;
   };
   diagnostics_export: { result: string | null };
+  diagnostics_upload_status: { result: UploadStatus };
+  diagnostics_upload_start: {
+    args: { description: string; contact: string; afterCrash: boolean };
+    result: number;
+  };
+  diagnostics_auto_send_set: {
+    args: { enabled: boolean };
+    result: UploadStatus;
+  };
+  diagnostics_crash_dismiss: { result: UploadStatus };
   mcp_status: { result: Mcp };
   mcp_configure: { args: { enabled: boolean; port: number }; result: Mcp };
   update_check: { result: Update };

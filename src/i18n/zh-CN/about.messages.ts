@@ -19,6 +19,36 @@ export const about = defineMessages({
     saved: "诊断包已保存到 {path}",
     exporting: "正在导出…",
     export: "导出诊断包",
+    send: "发送给技术支持",
+    sending: "正在发送…",
+    sendTitle: "将诊断包发送给技术支持？",
+    sendIntro:
+      "诊断包将通过 HTTPS 发送到 {destination}，内容与“导出诊断包”相同：",
+    contentItem: "{path}：{description}",
+    sendExtra:
+      "同时附带应用名称、版本、源码修订、构建时间、随机生成的匿名安装编号，以及下面填写的问题描述和联系方式。",
+    excludedTitle: "不会发送：",
+    descriptionLabel: "问题描述（可选）",
+    descriptionPlaceholder: "发生了什么，在哪一步出现",
+    contactLabel: "联系方式（可选）",
+    contactHint: "便于技术支持联系您，例如姓名与电话或邮箱",
+    cancel: "取消",
+    confirmSend: "同意并发送",
+    autoSend: "异常退出后自动发送诊断包",
+    autoSendHint:
+      "开启后，应用启动时如发现上次运行异常退出，会自动发送一份诊断包（不含问题描述和联系方式）。关闭时由您决定是否发送。",
+    uploadProgress: "诊断包发送进度",
+    uploadCancelled: "已取消发送诊断包。",
+    misconfigured: "诊断回传配置有误，无法发送：{problem}",
+    crashTitle: "上次运行异常退出",
+    crashBody:
+      "上次运行（版本 {version}，{time} 启动）未正常结束。是否将诊断包发送给技术支持，帮助排查原因？",
+    crashPanicBody:
+      "上次运行（版本 {version}，{time} 启动）中发生了程序错误。是否将诊断包发送给技术支持，帮助排查原因？",
+    crashUnknownBody:
+      "上次运行未正常结束。是否将诊断包发送给技术支持，帮助排查原因？",
+    crashDecline: "不发送",
+    crashReview: "查看并发送",
   },
   update: {
     title: "在线更新",

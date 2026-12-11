@@ -15,6 +15,7 @@ import { LeavePageGuard, UnsavedProvider } from "./unsaved";
 import { ActionLink } from "./common";
 import { modules } from "../product/pages";
 import { PackageImports } from "./PackageImports";
+import { CrashPrompt } from "../pages/DiagnosticsUpload";
 import { RecoveryNotice } from "./recovery";
 import { desktop } from "../desktop";
 import { I18nProvider, useI18n } from "../i18n";
@@ -112,6 +113,7 @@ function Shell() {
           <div className="page-content">
             <Messages />
             <PackageImports />
+            <CrashPrompt />
             <RecoveryNotice />
             <ErrorBoundary key={location.pathname}>
               <Routes>

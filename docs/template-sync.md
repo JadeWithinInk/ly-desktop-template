@@ -101,7 +101,7 @@ pnpm sync-template --ref v0.3.0
 | 框架区 | `src-tauri/src/` 下除 `product/` 外的全部文件，包括 `main.rs`、`invoke.rs`、`mcp.rs`；`src/` 下除 `product/` 外的全部文件，包括 `commands.ts`、`desktop.ts`、`src/i18n/locales.ts`、`src/pages/SettingsPage.tsx`；`scripts/`、`smoke/desktop.ts`、`.github/workflows/`；`docs/` 中的框架文档 | 不改。确需改动时同步提给模板 |
 | 产品身份 | 见上表的身份文件与图标 | 由初始化脚本维护，同步时自动回正 |
 | 产品区 | `src-tauri/src/product/`、`src/product/`：产品模块、页面、设置卡片、命令表与类型、文案，以及产品入口 [product/mod.rs](../src-tauri/src/product/mod.rs) 中的全部注册，见[产品入口](product.md) | 自由修改。同步时产品改过的文件保留产品版本 |
-| 其他产品文件 | `src-tauri/updater.json`、`src-tauri/runtime.json`、`CHANGELOG.md`、产品自己的测试与文档 | 自由修改，同步冲突时人工处理 |
+| 其他产品文件 | `src-tauri/updater.json`、`src-tauri/diagnostics.json`、`src-tauri/runtime.json`、`CHANGELOG.md`、产品自己的测试与文档 | 自由修改，同步冲突时人工处理 |
 | 示例模块 | `src-tauri/src/product/example_note.rs`、`example_settings.rs`；`src/product/` 下的 `ExamplePage.tsx`、`ExampleSettings.tsx`、`example.messages.ts`、`types.ts` 中的示例类型 | 产品删除，并从产品入口移除登记；之后模板对它们的修改按 modify/delete 保留删除 |
 
 框架文件中没有产品的注册点，产品新增命令、设置、项目数据、诊断、MCP 工具、页面与文案都只改产品区；模板新增框架条目只改框架文件，两边不会在同一文件上冲突。模板维护者新增条目时放在哪一侧，见[产品入口](product.md#模板维护者框架条目放哪里)。

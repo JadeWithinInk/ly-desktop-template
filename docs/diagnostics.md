@@ -1,6 +1,6 @@
 # 崩溃记录与诊断包
 
-现场出问题时，Rust panic、前端错误和 WebView 进程故障都会写进[运行日志](framework-proposal.md#运行日志)。现场人员在“关于”页导出诊断包，把 zip 交给技术支持即可，不需要远程登录或逐个查找文件。
+现场出问题时，Rust panic、前端错误和 WebView 进程故障都会写进[运行日志](framework-proposal.md#运行日志)。现场人员在“关于”页导出诊断包，把 zip 交给技术支持即可，不需要远程登录或逐个查找文件。派生产品配置了接收服务时，也可以经用户确认后[直接回传给技术支持](#回传给技术支持)。
 
 ## 写入日志的错误
 
@@ -106,7 +106,7 @@ panic 之后的表现取决于它发生的位置：
 | `settings.json` | 用户设置文件，含框架设置和全部模块设置（含未注册模块的数据）。疑似凭据的字段值替换为 `<已隐去>`，见下文 |
 | `license.json` | 授权状态摘要：状态、提示文字、是否已配置、授权编号、到期时间与提醒时间 |
 | `projects.json` | 项目概况：项目目录数量、当前项目编号，以及每个项目的编号、格式版本或无法读取的原因，残留的暂存或待删除目录数量 |
-| `services.json` | 本机 MCP 的运行状态与端口，在线更新的启用状态、更新源地址和是否配置了验签公钥 |
+| `services.json` | 本机 MCP 的运行状态与端口，在线更新的启用状态、更新源地址和是否配置了验签公钥，诊断回传的启用状态、接收地址和配置是否有效（不含请求头） |
 | `logs/` | 保留期内的日志，见下文 |
 | `modules/webview/faults.json` | 本次运行最近的 WebView 进程故障与 WebView2 运行时版本，见上文 |
 | `modules/<模块名>/` | 业务模块追加的内容 |
@@ -123,6 +123,139 @@ panic 之后的表现取决于它发生的位置：
 - 设置备份 `settings.backup-*.json`、`settings.broken-*.json`、项目包、临时文件和日志目录中的非日志文件。
 
 `settings.json` 由各业务模块自由存放内容，模板无法逐项判断哪些是秘密，因此按字段名兜底：名称（忽略大小写、下划线和连字符）以 `key` 结尾、等于 `pin`，或含有 `password`、`passwd`、`secret`、`token`、`credential`、`privatekey`、`apikey`、`accesskey`、`authorization`、`cookie` 的字段，值替换为 `<已隐去>`，清单的 `notes` 记录隐去的个数。这只是兜底：密码、令牌等凭据不应放进设置文件，应保存在 Windows 凭据管理器或用 DPAPI 保护的本机文件中。日志同样按原样导出，业务模块不得在日志中记录凭据。
+
+## 回传给技术支持
+
+派生产品配置了接收服务后，“诊断信息”卡片多出“发送给技术支持”，现场人员确认内容后直接上传诊断包，不必再手工发送 zip。模板没有自己的服务端，默认关闭；未配置时界面上不出现任何回传入口，只能导出。
+
+### 配置
+
+回传目标由 [diagnostics.json](../src-tauri/diagnostics.json) 决定，与 [updater.json](../src-tauri/updater.json) 一样在构建时内嵌，属于产品区文件：
+
+```json
+{
+  "enabled": true,
+  "endpoint": "https://support.example.com/v1/diagnostics",
+  "product": "qa-inspector",
+  "headers": { "X-Product-Key": "qa-inspector-2026" },
+  "maxBytes": 33554432
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `enabled` | 是否启用。`false` 时其余字段不生效 |
+| `endpoint` | 接收地址，必须是 HTTPS，不能带用户名或密码。开发构建另外允许 `http://127.0.0.1`、`http://localhost` 等本机地址，便于[本地联调](#本地联调) |
+| `product` | 可选的产品标识，原样放进元数据，便于一个服务端区分多个产品。只能含字母、数字、`.`、`-`、`_`，最长 64 个字符 |
+| `headers` | 可选的附加请求头，例如产品级的接入键。`Host`、`Content-Type`、`Content-Length`、`Transfer-Encoding`、`Connection`、`Expect`、`User-Agent`、`Idempotency-Key` 由应用设置，不能在这里指定 |
+| `maxBytes` | 单个诊断包的上限，1 MiB–512 MiB，默认 32 MiB，应与服务端的限制一致 |
+
+配置有误时卡片显示原因，不提供发送；`node scripts/release.mjs preflight` 也按同样的规则检查，启用且有误时发版失败。随安装包分发的请求头任何人都能从程序中取出，只能用来区分产品或限流，不能当作访问凭据，见[鉴权建议](#鉴权建议)。
+
+### 用户同意
+
+回传只在用户明确选择后进行：
+
+- **手动发送。** 点击“发送给技术支持”后先弹出确认框，列出将发送的内容（与导出的诊断包相同，见[包内文件](#包内文件)，包括已注册业务模块的 `modules/<模块名>/`）、额外附带的元数据和[不进入诊断包的内容](#不进入诊断包的内容)，以及接收服务的主机名。用户可以填写问题描述（最多 4000 字）和联系方式（最多 200 字），两者都可留空。点击“同意并发送”才开始上传，取消则什么也不发送。
+- **上次异常退出的提示。** 应用启动时发现上次运行没有正常结束，弹出“上次运行异常退出”，用户可选择“查看并发送”（进入同一个确认框，元数据带上上次运行的信息）或“不发送”。无论选哪个，本次运行内不再询问。
+- **异常退出后自动发送。** 卡片中的“异常退出后自动发送诊断包”默认关闭，保存在应用设置 `settings.json` 的 `diagnosticsAutoSend` 字段。开启后，启动时发现上次异常退出就直接在后台发送一份诊断包（没有问题描述和联系方式），不再弹出提示。
+
+上传作为不属于项目的[后台任务](tasks.md)运行，标题栏的任务中心显示进度并可取消，结束时弹出提示；卡片中显示最近一次发送的进度、回执编号或失败原因。同一时间只发送一份。应用退出时，进行中的上传按后台任务的约定被取消。
+
+### 判断上次异常退出
+
+运行标记 `diagnostics/session.json` 位于数据目录，记录进程号、启动时间和版本：
+
+| 时机 | 标记 |
+| --- | --- |
+| 启动完成（`setup` 末尾） | 读出旧标记判断上次运行，再写入本次的标记 |
+| 正常退出（`RunEvent::Exit`，包括关闭窗口、未保存确认后退出） | 删除。本次运行中发生过 panic（例如异步任务中的 panic，应用仍继续运行）时改为写入“已结束、发生过 panic” |
+| 在线更新启动安装程序后退出（`on_before_exit`，此时进程直接调用 `std::process::exit`，不会触发 `RunEvent::Exit`） | 同正常退出。安装程序未能启动、应用继续运行时重新写入 |
+| 进程崩溃、被结束、`main` 弹出“应用异常退出”后退出 | 保留，下次启动判为“异常退出” |
+
+标记写在数据目录内，只有取得[单实例](dependencies.md#单实例)租约的首个进程会运行 `setup`；把启动参数转交给已运行实例的第二个进程不读写标记，因此重复启动不会误报。更新后按原参数重启（`relaunched_after_update`）只影响是否重复导入项目包，与标记无关：安装前已按正常退出清除标记。启动失败（例如设置文件来自更高版本）发生在写入标记之前，不会留下标记。Windows 关机或注销时如果应用来不及处理退出事件，下次启动会被判为异常退出。
+
+### 发送的内容
+
+一次上传包含诊断包本身和一份元数据：
+
+| 元数据字段 | 内容 |
+| --- | --- |
+| `format`、`version` | 固定为 `ly-desktop-diagnostics-upload` 和 `1` |
+| `uploadId` | 本次上传的随机编号，重试时不变，同时作为 `Idempotency-Key` 请求头 |
+| `installId` | 匿名安装编号：首次发送时随机生成（UUID v4），保存在数据目录的 `diagnostics/install-id`。不取任何机器指纹，删除数据目录即重新生成。用于技术支持把同一台设备的多次上传关联起来 |
+| `product` | 配置中的产品标识 |
+| `trigger` | `manual`（用户确认发送，包括从异常退出提示进入）或 `automatic`（按设置自动发送） |
+| `app` | 应用名称 `name`、版本 `version`、源码提交 `commit`、构建时间 `builtAt` |
+| `description`、`contact` | 用户填写的问题描述和联系方式，未填为空字符串 |
+| `previousRun` | 异常退出后发送时为 `{ ending, startedAt, version }`，`ending` 为 `abnormal`（未正常结束）或 `panicked`（正常退出但运行中发生过 panic）；否则为 `null` |
+| `bundle` | 诊断包文件名 `fileName`、字节数 `bytes` 与 SHA-256 `sha256` |
+| `createdAt` | 发送时间 |
+
+隐私边界与导出完全相同：诊断包按同一份白名单生成，不含授权凭据、设备密钥、项目内容、项目名称和描述，设置中疑似凭据的字段值已隐去。额外发送的只有上表的元数据，安装编号是随机值，不能反推出设备或用户。
+
+诊断包先生成到数据目录的 `diagnostics/outbox/`。压缩后超过 `maxBytes` 时按比例减少日志重新生成一次（清单中的 `logBudgetBytes` 和 `truncatedFrom` 会反映出来），仍然超过则不发送。发送成功后删除本地文件；失败时保留并在结果中给出完整路径，现场人员可以稍后重试，或把这个文件通过其他方式交给技术支持（也可以重新“导出诊断包”）。`outbox/` 最多保留最近 3 个未发送的包。用户取消时删除。
+
+### 服务端接口约定
+
+客户端发送一个 `POST` 到 `endpoint`：
+
+```http
+POST /v1/diagnostics HTTP/1.1
+Content-Type: multipart/form-data; boundary=ly-diagnostics-…
+Content-Length: 1834921
+Idempotency-Key: 6f1c…（与 metadata.uploadId 相同）
+User-Agent: ly-desktop-diagnostics/1
+X-Product-Key: …（diagnostics.json 的 headers）
+
+--ly-diagnostics-…
+Content-Disposition: form-data; name="metadata"
+Content-Type: application/json; charset=utf-8
+
+{"format":"ly-desktop-diagnostics-upload","version":1,"uploadId":"…","installId":"…",…}
+--ly-diagnostics-…
+Content-Disposition: form-data; name="bundle"; filename="diagnostics-20261211-101500-6f1c2a3b.zip"
+Content-Type: application/zip
+
+<zip 内容>
+--ly-diagnostics-…--
+```
+
+`metadata` 部分总在 `bundle` 之前，服务端可以先读元数据再流式保存 zip。请求不跟随重定向。
+
+服务端应答：
+
+| 状态码 | 含义 | 客户端行为 |
+| --- | --- | --- |
+| `2xx` | 已接收。响应体可以是 `{"receipt": "R-20261211-0042"}`，回执编号最长 128 个字符，界面显示给用户，便于电话沟通时对照 | 删除本地包，显示回执编号（没有则只显示已发送） |
+| `408`、`429`、`5xx` | 暂时无法处理 | 重试，见下文。`Retry-After`（秒）给出时按它等待，最多 60 秒 |
+| 其他 `4xx`（`400` 格式错误、`401`/`403` 拒绝接入、`413` 过大、`422` 内容与元数据不符等） | 不会因重试而成功 | 不重试，保留本地包，显示状态码和响应体 `message` 字段（最多 200 字） |
+| `3xx` | 不支持重定向 | 按其他 `4xx` 处理 |
+
+非 2xx 应答可以带 `{"message": "…"}` 说明原因，客户端只取前 200 个字符显示。
+
+客户端的超时与重试：连接超时 15 秒；单次请求总时限为 60 秒加上按 64 KiB/s 计算的传输时间（32 MiB 约 9 分钟）。网络错误、超时和上表可重试的状态码最多共尝试 4 次，间隔 2、4、8 秒。每次重试重新发送完整请求，`Idempotency-Key` 不变：服务端收到已处理过的编号时，应直接返回第一次的回执而不是再存一份。
+
+服务端的最低要求：校验 `bundle` 的字节数和 SHA-256 与元数据一致；限制请求大小不小于客户端的 `maxBytes` 再加少量余量；把诊断包当作不可信的用户上传，解压时防范路径穿越和压缩炸弹。
+
+### 鉴权建议
+
+桌面应用里没有能保密的东西：`headers` 中的值随安装包分发，只能用来区分产品、做粗粒度限流或拦截无关流量。需要更强的控制时，在服务端做：
+
+- 按 `installId` 和来源 IP 限流，限制单个安装每天的上传次数；
+- 需要只接受已授权设备时，由产品在请求中附带授权模块签发的、可在服务端验证的凭据（模板未实现，属于产品自己的协议）；
+- 诊断包可能含现场设备名、路径等信息，服务端按客户数据保管，设定保存期限并限制访问。
+
+### 本地联调
+
+[scripts/diagnostics-receiver.mjs](../scripts/diagnostics-receiver.mjs) 是只用 Node 标准库写的最小接收端，按上述约定校验请求、按 `Idempotency-Key` 去重并返回回执，把收到的包存到 `<目录>/<回执编号>/bundle.zip` 和 `metadata.json`：
+
+```powershell
+node scripts/diagnostics-receiver.mjs --port 8787 --dir D:\diag-received
+# 可选：--token <值> 要求 Authorization: Bearer <值>；--fail 2 让前两次请求返回 503，用于观察重试；--max-bytes 限制大小
+```
+
+把 `diagnostics.json` 临时改为 `"enabled": true, "endpoint": "http://127.0.0.1:8787/diagnostics"`（需要令牌时在 `headers` 中加 `"Authorization": "Bearer <值>"`），用 `pnpm dev` 启动开发构建，在“关于”页发送即可。正式构建只接受 HTTPS，联调结束后改回产品的正式配置。验证异常退出提示时，可在开发构建运行中用任务管理器结束进程，再次启动。
 
 ## 业务模块追加诊断内容
 
@@ -163,3 +296,5 @@ pub fn diagnostics(registry: diagnostics::Registry, app: &AppHandle) -> diagnost
 ## 验证
 
 [diagnostics/tests.rs](../src-tauri/src/diagnostics/tests.rs) 在临时数据目录中放入带标记的授权存储、项目 `portable/` 与 `local/` 文件、项目名称和描述、设置中的凭据字段，导出后检查 zip 中没有任何标记，并覆盖日志上限与截断标注、模块追加与失败隔离、保存位置校验。[crash.rs](../src-tauri/src/crash.rs) 的测试检查 panic 写入日志文件、启动失败对话框文字、前端错误的限长与限频。[webview_health.rs](../src-tauri/src/webview_health.rs) 的测试覆盖故障类型映射、重新加载的频率限制、询问与选择的状态变化、心跳超时判定（不可见、加载中、挂起后重新计时）。前端测试见 [diagnostics.test.tsx](../tests/diagnostics.test.tsx) 与 [recovery.test.tsx](../tests/recovery.test.tsx)。真实窗口中的崩溃、限额、运行环境退出与重启由[冒烟测试](testing.md#当前用例)覆盖。
+
+回传部分：[upload_tests.rs](../src-tauri/src/diagnostics/upload_tests.rs) 用本机 HTTP 测试服务器检查请求格式与元数据（含 SHA-256 与 zip 内容）、回执解析、`5xx` 重试与不变的 `Idempotency-Key`、`4xx` 不重试、超时与有限次数、失败保留本地包和只保留最近几个、取消时删除、超限时缩减日志、未配置与配置有误时拒绝、安装编号的生成与修复；[session.rs](../src-tauri/src/diagnostics/session.rs) 的测试覆盖运行标记的正常退出、异常退出、运行中 panic 与标记损坏。前端测试 [diagnostics-upload.test.tsx](../tests/diagnostics-upload.test.tsx) 覆盖未配置时不显示入口、确认框列出内容后才发送、进度与回执、失败原因、取消、自动发送开关与异常退出提示。

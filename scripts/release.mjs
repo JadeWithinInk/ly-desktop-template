@@ -87,6 +87,51 @@ function repository(required = true) {
   return required ? fail("请用 --repo 指定 GitHub 仓库（owner/repo）。") : null;
 }
 
+function diagnosticsConfig() {
+  const file = "src-tauri/diagnostics.json";
+  const config = JSON.parse(read(file));
+  const known = ["enabled", "endpoint", "product", "headers", "maxBytes"];
+  const unknown = Object.keys(config).filter((k) => !known.includes(k));
+  if (unknown.length) fail(file + " 含未知字段：" + unknown.join("、"));
+  if (config.enabled !== true) return null;
+  const guide = "见 docs/diagnostics.md。";
+  let endpoint;
+  try {
+    endpoint = new URL(config.endpoint);
+  } catch {
+    fail(file + " 的 endpoint 不是有效地址。" + guide);
+  }
+  if (endpoint.protocol !== "https:")
+    fail(file + " 的 endpoint 必须使用 HTTPS。");
+  if (endpoint.username || endpoint.password)
+    fail(file + " 的 endpoint 不能包含用户名或密码，请改用 headers。");
+  if (!/^[A-Za-z0-9._-]{0,64}$/.test(config.product ?? ""))
+    fail(file + " 的 product 只能含字母、数字、.、-、_，最长 64 个字符。");
+  const reserved = [
+    "host",
+    "content-type",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "expect",
+    "user-agent",
+    "idempotency-key",
+  ];
+  for (const [name, value] of Object.entries(config.headers ?? {})) {
+    if (
+      !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) ||
+      typeof value !== "string"
+    )
+      fail(file + " 的请求头 " + name + " 无效。");
+    if (reserved.includes(name.toLowerCase()))
+      fail(file + " 的请求头 " + name + " 由应用设置，不能在配置中指定。");
+  }
+  const max = config.maxBytes ?? 32 * 1024 * 1024;
+  if (!Number.isInteger(max) || max < 1024 * 1024 || max > 512 * 1024 * 1024)
+    fail(file + " 的 maxBytes 应在 1 MiB 到 512 MiB 之间。");
+  return endpoint.href;
+}
+
 function appVersion() {
   return JSON.parse(read("src-tauri/tauri.conf.json"));
 }
@@ -140,6 +185,7 @@ function preflight() {
   const { version, bundle } = appVersion();
   if (values.tag !== undefined && values.tag !== "v" + version)
     fail("tag " + values.tag + " 须为 v" + version + "。");
+  console.log("诊断回传：" + (diagnosticsConfig() ?? "未启用"));
   if (!process.env.TAURI_SIGNING_PRIVATE_KEY?.trim())
     fail(
       "未配置仓库 secret TAURI_SIGNING_PRIVATE_KEY，无法为更新包签名，已停止发版。见 docs/releasing.md。",

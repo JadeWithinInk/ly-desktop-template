@@ -439,6 +439,10 @@ describe("发版脚本命令", { timeout: 60_000 }, () => {
       '[package]\nname = "demo-app"\nversion = "' + version + '"\n',
     );
     writeFileSync(
+      path.join(dir, "src-tauri/diagnostics.json"),
+      JSON.stringify({ enabled: false }),
+    );
+    writeFileSync(
       path.join(dir, "src-tauri/updater.json"),
       JSON.stringify({
         enabled: true,

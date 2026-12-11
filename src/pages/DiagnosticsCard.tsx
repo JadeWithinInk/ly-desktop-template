@@ -4,6 +4,7 @@ import { PackageOpen } from "lucide-react";
 import { Failure } from "../app/common";
 import { call, desktop, errorText } from "../desktop";
 import { useI18n } from "../i18n";
+import { UploadSection } from "./DiagnosticsUpload";
 
 type Export =
   | { state: "idle" }
@@ -48,6 +49,7 @@ export function DiagnosticsCard() {
       >
         {t(running ? "diagnostics.exporting" : "diagnostics.export")}
       </Button>
+      <UploadSection />
     </Card>
   );
 }

@@ -58,6 +58,25 @@ export type AppInfo = {
   dataDir: string;
   logDir: string;
 };
+export type PreviousRun = {
+  ending: "abnormal" | "panicked";
+  startedAt: string;
+  version: string;
+};
+export type UploadStatus = {
+  configured: boolean;
+  problem: string | null;
+  destination: string | null;
+  maxBytes: number;
+  autoSend: boolean;
+  sending: boolean;
+  pendingCrash: PreviousRun | null;
+  contents: { path: string; description: string }[];
+  excluded: string[];
+  descriptionLimit: number;
+  contactLimit: number;
+};
+export const diagnosticsUploadModule = "diagnostics-upload";
 export type Mcp = { enabled: boolean; port: number; url: string | null };
 export type UpdateChannel = "stable" | "beta";
 export type Update = {

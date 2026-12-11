@@ -56,6 +56,7 @@ pub struct Settings {
     pub theme: Theme,
     pub mcp_enabled: bool,
     pub mcp_port: u16,
+    pub diagnostics_auto_send: bool,
     pub update_channel: UpdateChannel,
 }
 impl Default for Settings {
@@ -64,6 +65,7 @@ impl Default for Settings {
             theme: Theme::System,
             mcp_enabled: false,
             mcp_port: 8765,
+            diagnostics_auto_send: false,
             update_channel: UpdateChannel::Stable,
         }
     }
