@@ -3,6 +3,7 @@ name = "ly-desktop-template"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "LicenseRef-Proprietary"
 description = "通用 Windows 桌面工作台"
 
 [build-dependencies]

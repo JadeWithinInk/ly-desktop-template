@@ -80,6 +80,7 @@ pnpm sync-template --ref v0.3.0
 | 模板在产品区新增的文件 | 照常加入并单独列出，按需保留或删除。新增的示例需要在产品入口登记才会生效 |
 | 图标（`identity.icon` 为 `custom`） | 保留产品图标 |
 | 锁文件 `pnpm-lock.yaml`、`src-tauri/Cargo.lock` | 暂取模板版本，不做文本合并。解决 `package.json`、`Cargo.toml` 的冲突后运行 `pnpm install` 与 `cargo update -w --manifest-path src-tauri/Cargo.toml` 补齐产品自己的依赖，再 `git add` |
+| 产品自有文件 `LICENSE`、`CHANGELOG.md` | 保留产品版本，模板的改动不带入，见[框架区与产品区](#框架区与产品区) |
 | 其他双方修改、模板删除而产品修改、双方新增 | 留冲突标记，人工处理 |
 
 人工处理完全部冲突后 `git add` 相应文件，`git commit --no-edit` 完成合并，`template.json` 已在暂存区。没有冲突、文本合并干净的锁文件也可能与合并后的清单不一致，提交前用 `pnpm install --frozen-lockfile` 和 `cargo check --locked --manifest-path src-tauri/Cargo.toml` 验证。
@@ -101,7 +102,8 @@ pnpm sync-template --ref v0.3.0
 | 框架区 | `src-tauri/src/` 下除 `product/` 外的全部文件，包括 `main.rs`、`invoke.rs`、`mcp.rs`；`src/` 下除 `product/` 外的全部文件，包括 `commands.ts`、`desktop.ts`、`src/i18n/locales.ts`、`src/pages/SettingsPage.tsx`；`scripts/`、`smoke/desktop.ts`、`.github/workflows/`；`docs/` 中的框架文档 | 不改。确需改动时同步提给模板 |
 | 产品身份 | 见上表的身份文件与图标 | 由初始化脚本维护，同步时自动回正 |
 | 产品区 | `src-tauri/src/product/`、`src/product/`：产品模块、页面、设置卡片、命令表与类型、文案，以及产品入口 [product/mod.rs](../src-tauri/src/product/mod.rs) 中的全部注册，见[产品入口](product.md) | 自由修改。同步时产品改过的文件保留产品版本 |
-| 其他产品文件 | `src-tauri/updater.json`、`src-tauri/diagnostics.json`、`src-tauri/runtime.json`、`src-tauri/tray-autostart.json`、`CHANGELOG.md`、产品自己的测试与文档 | 自由修改，同步冲突时人工处理 |
+| 其他产品文件 | `src-tauri/updater.json`、`src-tauri/diagnostics.json`、`src-tauri/runtime.json`、`src-tauri/tray-autostart.json`、产品自己的测试与文档 | 自由修改，同步冲突时人工处理 |
+| 产品自有文件 | `LICENSE`、`CHANGELOG.md` | 模板的版权声明与更新日志不属于产品，产品通常改成自己的许可证并写自己的更新日志。同步时始终保留产品版本，不带入模板对它们的改动；产品已删除的保持删除，模板新增而产品没有的也不加入 |
 | 示例模块 | `src-tauri/src/product/example_note.rs`、`example_settings.rs`；`src/product/` 下的 `ExamplePage.tsx`、`ExampleSettings.tsx`、`example.messages.ts`、`types.ts` 中的示例类型 | 产品删除，并从产品入口移除登记；之后模板对它们的修改按 modify/delete 保留删除 |
 
 框架文件中没有产品的注册点，产品新增命令、设置、项目数据、诊断、MCP 工具、页面与文案都只改产品区；模板新增框架条目只改框架文件，两边不会在同一文件上冲突。模板维护者新增条目时放在哪一侧，见[产品入口](product.md#模板维护者框架条目放哪里)。
@@ -116,3 +118,4 @@ pnpm sync-template --ref v0.3.0
 - 身份文件结构（主窗口标签、`bundle.fileAssociations` 等）变化时，在同一 PR 中更新 [product-identity.mjs](../scripts/lib/product-identity.mjs)，否则下游同步时无法自动回正。
 - 新的示例写在产品区的独立文件里，在产品入口登记；框架条目不写进产品区。
 - 模板仓库不提交 `template.json`。
+- 模板的 `LICENSE` 是专有版权声明，只对模板仓库有效，不授权派生产品。

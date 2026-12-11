@@ -634,6 +634,35 @@ describe("发版脚本命令", { timeout: 60_000 }, () => {
     );
   });
 
+  it("changelog 可用 --since 指定起点，起点不存在时失败", () => {
+    const pair = keypair();
+    fixture(pair, "1.0.0");
+    const run = initRepo(dir);
+    commit(run, "初始提交");
+    commit(run, "docs: 设计讨论");
+    run("tag", "base");
+    pull(run, 3, "新增能力");
+
+    expect(
+      cli("changelog", "1.0.0", "--since", "不存在", "--repo", "o/r").status,
+    ).toBe(1);
+    expect(existsSync(path.join(dir, "CHANGELOG.md"))).toBe(false);
+
+    const result = cli(
+      "changelog",
+      "1.0.0",
+      "--since",
+      "base",
+      "--repo",
+      "o/r",
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("base → HEAD，1 项");
+    const changelog = readFileSync(path.join(dir, "CHANGELOG.md"), "utf8");
+    expect(changelog).toContain("- 新增能力 (#3)");
+    expect(changelog).not.toContain("设计讨论");
+  });
+
   it("演练用临时公钥启用更新配置；正式检查要求签名私钥", () => {
     const pair = keypair();
     fixture(pair, "1.0.0");

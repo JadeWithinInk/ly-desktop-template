@@ -11,6 +11,28 @@
 
 CI 在每个 PR 上依次运行上面全部检查，冒烟测试放在最后，失败时上传截图与日志（artifact `smoke-results`）。
 
+## 构建体积预算
+
+`pnpm check:bundle` 读取 `pnpm build` 输出的 `dist/`：`index.html` 的入口脚本及其 `modulepreload` 是启动时加载的首屏脚本，其余 `assets/*.js` 是按需加载的 chunk。列出每个 chunk 的大小（压缩后、未 gzip，1 kB = 1000 字节）后，按 `package.json` 的 `bundleBudget` 检查：
+
+| 字段 | 含义 | 模板取值 | 当前（参考） |
+| --- | --- | --- | --- |
+| `entryKB` | 入口脚本 `index-*.js`：应用壳、框架状态、文案、项目页 | 100 | 约 35 |
+| `initialKB` | 首屏脚本合计：入口加上 `react`、`vendor` 等静态依赖 | 700 | 约 630 |
+| `chunkKB` | 任意单个 chunk，与 Vite 的体积警告阈值一致 | 500 | 最大约 312（`react`） |
+
+超出任一预算时命令失败。CI 在 `pnpm build` 之后运行它。
+
+分块规则在 [vite.config.ts](../vite.config.ts) 的 `build.rolldownOptions.output.codeSplitting`：
+
+- `react`：react、react-dom、react-router 与 scheduler。
+- `vendor`：其余首屏用到的第三方依赖（青钢及其 Radix、日期选择器依赖，`@tauri-apps/api`，侧栏图标），带 `$initial` 标签，只收首屏静态导入链上的模块。只被某个按需页面用到的依赖留在该页面的 chunk 中，不会被拉进首屏。
+- 各页面：框架的设置、关于、授权页与产品页面经 `load` 按需加载，见[页面注册](product.md#页面注册)。
+
+超出预算时先看 `pnpm check:bundle` 的列表：新依赖若只在某个页面使用，确认它没有被首屏文件静态导入；确需放进首屏的，在同一 PR 中调高 `bundleBudget` 并写明原因。不要只调高 Vite 的 `chunkSizeWarningLimit`。
+
+已知：青钢发布包中组件的 `forwardRef`、`memo` 调用没有 `/* @__PURE__ */` 标注，打包器无法删除未使用的组件。模板未使用的日期选择器等组件连同 `react-day-picker`、`date-fns` 合计约 95 kB 仍在 `vendor` 中，需在青钢构建中补上标注后才能去掉。
+
 ## 冒烟测试
 
 ### 本地运行

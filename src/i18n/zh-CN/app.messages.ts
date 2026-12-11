@@ -19,6 +19,9 @@ export const app = defineMessages({
     licenseUnreadable: "无法读取授权状态：{error}",
     viewUpdate: "查看更新",
     pageError: "页面出错了",
+    loadingPage: "正在加载页面…",
+    pageLoadFailed: "页面加载失败",
+    pageLoadFailedHint: "页面文件未能载入，请重试。多次失败时请重启应用。",
     projectBusy: "请等待当前项目操作完成。",
   },
   unsaved: {

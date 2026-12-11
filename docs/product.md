@@ -28,13 +28,34 @@
 
 | 文件 | 登记内容 | 详见 |
 | --- | --- | --- |
-| [pages.tsx](../src/product/pages.tsx) | 侧栏页面：路径、标题键、图标、组件 | [界面文案](i18n.md#业务模块登记文案) |
+| [pages.tsx](../src/product/pages.tsx) | 侧栏页面：路径、标题键、图标、按需加载的组件 | [页面注册](#页面注册)、[界面文案](i18n.md#业务模块登记文案) |
 | [commands.ts](../src/product/commands.ts) | `ProductCommands`：产品命令的参数与返回类型 | [前后端命令](commands.md) |
 | [types.ts](../src/product/types.ts) | 命令与设置用到的类型；`ProductModuleSettings`、`ProductProjectSettings` 设置类型表 | [应用设置](settings.md) |
 | [settings.tsx](../src/product/settings.tsx) | 设置页的卡片 `settingsCards` 与项目设置表单 `projectSettingsForms` | [应用设置](settings.md) |
 | [messages.ts](../src/product/messages.ts) | `productMessages`：以模块名登记各模块的消息表 | [界面文案](i18n.md#业务模块登记文案) |
 
 框架文件通过导入组合它们：[commands.ts](../src/commands.ts) 的 `Commands` 由 `FrameworkCommands` 与 `ProductCommands` 合成，[desktop.ts](../src/desktop.ts) 的设置类型表来自 `types.ts`，[locales.ts](../src/i18n/locales.ts) 用 `combineMessages` 合并文案，[SettingsPage.tsx](../src/pages/SettingsPage.tsx) 与侧栏读取登记的卡片和页面。框架与产品出现同名的命令或文案区域时，`pnpm typecheck` 在组合处报错。页面和设置卡片用到的框架组件与类型定义在 [registry.ts](../src/app/registry.ts)。
+
+### 页面注册
+
+页面在 `modules` 中登记，组件用 `load` 按需加载，打包时每个页面单独成为一个 chunk，启动时只加载标题栏、侧栏与项目页：
+
+```tsx
+export const modules: PageModule[] = [
+  {
+    path: "/workspace",
+    title: "example.title",
+    icon: LayoutDashboard,
+    load: () => import("./ExamplePage").then((m) => m.ExamplePage),
+  },
+];
+```
+
+- `load` 返回组件或带默认导出的模块，页面文件用 `export default` 时可直接写 `load: () => import("./RecipePage")`。
+- 页面文件及只有它用到的依赖（例如图表库）只能经 `load` 引用：`pages.tsx`、设置卡片或其他首屏文件静态导入它时，它会回到首屏的 chunk。
+- 启动后，框架在空闲时按登记顺序预取产品页面，再预取设置、关于、授权页，切换页面时通常已加载完毕。未加载完时，200 毫秒后在内容区显示“正在加载页面…”，标题栏与侧栏保持可用。
+- 加载失败（页面文件缺失、开发服务器重启等）时，内容区显示“页面加载失败”与重试按钮，错误经[前端错误上报](diagnostics.md#前端错误)写入运行日志；渲染出错仍显示“页面出错了”。
+- 仍可写 `page: RecipePage` 直接登记组件，该页面随首屏一起加载。
 
 ## 模板维护者：框架条目放哪里
 
