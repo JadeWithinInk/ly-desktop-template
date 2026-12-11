@@ -117,7 +117,7 @@ fn generate_report(&self) -> String {
 
 ## 示例
 
-[example_note.rs](../src-tauri/src/example_note.rs) 中的 `generate_report` 分 5 步、每步等待 1.5 秒，最后把报告写入启动时所属项目的 `portable/example-note/report.txt`。在工作台的“示例报告”卡片点击“生成报告”即可启动：
+[example_note.rs](../src-tauri/src/product/example_note.rs) 中的 `generate_report` 分 5 步、每步等待 1.5 秒，最后把报告写入启动时所属项目的 `portable/example-note/report.txt`。在工作台的“示例报告”卡片点击“生成报告”即可启动：
 
 1. 进度显示在卡片和标题栏中，可在任一处取消。
 2. 生成过程中切换到另一个项目，完成提示仍会写明原项目，切换回原项目后能看到报告；另一个项目中没有报告。
@@ -127,11 +127,11 @@ fn generate_report(&self) -> String {
 
 ## 删除示例
 
-派生产品去掉示例报告时，任务框架保持不动，只删除：
+派生产品去掉示例报告时，任务框架保持不动，只删除产品区中的：
 
 - `example_note.rs` 中的 `generate_report`、`write_report`、`start_report`、`example_report_start`、`REPORT_*` 常量、`Note` 的 `report` 字段及相应测试；
-- [main.rs](../src-tauri/src/main.rs) 中的 `example_note::example_report_start`；
-- [commands.ts](../src/commands.ts) 中的 `example_report_start`，以及 [desktop.ts](../src/desktop.ts) 中 `ExampleNote` 的 `report` 字段；
-- [ExamplePage.tsx](../src/pages/ExamplePage.tsx) 中的 `ExampleReport` 卡片。
+- [product/mod.rs](../src-tauri/src/product/mod.rs) 中的 `example_note::example_report_start`；
+- [product/commands.ts](../src/product/commands.ts) 中的 `example_report_start`，以及 [product/types.ts](../src/product/types.ts) 中 `ExampleNote` 的 `report` 字段；
+- [ExamplePage.tsx](../src/product/ExamplePage.tsx) 中的 `ExampleReport` 卡片。
 
 如果连同项目备注一起删除，按[项目文件与迁移](projects.md#业务模块读写项目数据)的说明移除整个示例模块。

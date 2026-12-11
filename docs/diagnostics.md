@@ -71,7 +71,7 @@ panic 之后的表现取决于它发生的位置：
 
 ## 业务模块追加诊断内容
 
-业务模块实现 `diagnostics::DiagnosticsModule`，在 [main.rs](../src-tauri/src/main.rs) 的 `setup` 中注册，不需要修改诊断包的实现。模板自带的 [example_note.rs](../src-tauri/src/example_note.rs) 是可照抄的写法，派生产品删除示例时一并移除注册。
+业务模块实现 `diagnostics::DiagnosticsModule`，在产品入口 [product/mod.rs](../src-tauri/src/product/mod.rs) 的 `diagnostics` 中注册，不需要修改诊断包的实现。框架调用它时项目、后台任务等状态已经 `app.manage`，模块需要的句柄从 `app.state::<T>()` 取。模板自带的 [example_note.rs](../src-tauri/src/product/example_note.rs) 是可照抄的写法，派生产品删除示例时一并移除注册。模板自身的框架诊断模块在 [main.rs](../src-tauri/src/main.rs) 中先登记到 `diagnostics::Registry`，再交给产品入口追加。
 
 ```rust
 pub struct NoteDiagnostics(pub Projects);
@@ -93,11 +93,10 @@ impl crate::diagnostics::DiagnosticsModule for NoteDiagnostics {
 ```
 
 ```rust
-app.manage(
-    diagnostics::Registry::default()
-        .module(example_note::NoteDiagnostics(projects.clone()))
-        .build()?,
-);
+pub fn diagnostics(registry: diagnostics::Registry, app: &AppHandle) -> diagnostics::Registry {
+    let projects = app.state::<projects::Projects>().inner().clone();
+    registry.module(example_note::NoteDiagnostics(projects))
+}
 ```
 
 - `NAME` 使用小写字母、数字和连字符，与设置模块名的规则相同。名称无效或重复时启动失败并提示。内容放在包内的 `modules/<NAME>/`。

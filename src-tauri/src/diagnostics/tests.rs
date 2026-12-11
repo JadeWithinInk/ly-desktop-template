@@ -68,6 +68,26 @@ impl Workspace {
     }
 }
 
+struct NoteSummary(Projects);
+
+impl DiagnosticsModule for NoteSummary {
+    const NAME: &'static str = "example-note";
+
+    fn collect(&self, files: &mut ModuleFiles) -> Result<(), String> {
+        let current = self.0.current().ok_or("没有当前项目")?;
+        let dir = self
+            .0
+            .context(&current.id)
+            .and_then(|project| project.portable_dir(Self::NAME))
+            .map_err(|err| err.to_string())?;
+        let text = fs::read_to_string(dir.join("note.txt")).map_err(|err| err.to_string())?;
+        files.add_json(
+            "summary.json",
+            &json!({ "noteChars": text.chars().count() }),
+        )
+    }
+}
+
 fn manifest(entries: &BTreeMap<String, Vec<u8>>) -> Value {
     serde_json::from_slice(&entries["manifest.json"]).unwrap()
 }
@@ -136,8 +156,7 @@ fn bundle_excludes_licensing_store_credentials_and_project_contents() {
     fs::write(ws.log_dir().join(logging::CURRENT), "INFO 应用启动\n").unwrap();
     fs::write(ws.log_dir().join("unrelated.txt"), MARKERS[3]).unwrap();
 
-    let registry =
-        Registry::default().module(crate::example_note::NoteDiagnostics(ws.projects.clone()));
+    let registry = Registry::default().module(NoteSummary(ws.projects.clone()));
     let entries = ws.export(registry, LOG_BUDGET);
 
     assert_eq!(
