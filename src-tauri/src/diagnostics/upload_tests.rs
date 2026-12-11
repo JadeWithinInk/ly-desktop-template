@@ -143,7 +143,7 @@ fn respond(stream: TcpStream, recorded: &Mutex<Vec<Captured>>, replies: &Mutex<V
 struct Probe {
     cancel: AtomicBool,
     cancel_at_step: Option<usize>,
-    steps: Mutex<Vec<(Option<f64>, String)>>,
+    steps: Mutex<Vec<(Option<f64>, Text)>>,
 }
 
 impl Monitor for Probe {
@@ -151,7 +151,7 @@ impl Monitor for Probe {
         self.cancel.load(Ordering::SeqCst)
     }
 
-    fn step(&self, ratio: Option<f64>, text: String) {
+    fn step(&self, ratio: Option<f64>, text: Text) {
         let mut steps = self.steps.lock().unwrap();
         steps.push((ratio, text));
         if self.cancel_at_step.is_some_and(|n| steps.len() >= n) {
@@ -253,7 +253,13 @@ fn configuration_is_validated_and_disabled_means_unavailable() {
         ..config("")
     };
     assert!(disabled.target().unwrap().is_none());
-    assert!(disabled.ready().unwrap_err().contains("未配置诊断回传"));
+    assert!(
+        disabled
+            .ready()
+            .unwrap_err()
+            .to_string()
+            .contains("未配置诊断回传")
+    );
 
     let bundled = Config::bundled().unwrap();
     assert!(!bundled.enabled, "模板默认不启用诊断回传");
@@ -277,19 +283,25 @@ fn configuration_is_validated_and_disabled_means_unavailable() {
         ),
     ] {
         let error = config(endpoint).ready().unwrap_err();
-        assert!(error.contains(problem), "{endpoint}：{error}");
+        assert!(error.to_string().contains(problem), "{endpoint}：{error}");
     }
     for name in ["Content-Type", "Idempotency-Key", "Host"] {
         let mut reserved = config("https://support.example.com");
         reserved.headers.insert(name.into(), "x".into());
-        assert!(reserved.ready().unwrap_err().contains("不能在配置中指定"));
+        assert!(
+            reserved
+                .ready()
+                .unwrap_err()
+                .to_string()
+                .contains("不能在配置中指定")
+        );
     }
     let mut bad_product = config("https://support.example.com");
     bad_product.product = "产线 A".into();
     assert!(bad_product.ready().is_err());
     let mut tiny = config("https://support.example.com");
     tiny.max_bytes = 1024;
-    assert!(tiny.ready().unwrap_err().contains("maxBytes"));
+    assert!(tiny.ready().unwrap_err().to_string().contains("maxBytes"));
     assert!(
         serde_json::from_str::<Config>(r#"{"enabled":true,"endpoint":"https://a","extra":1}"#)
             .is_err()
@@ -343,7 +355,10 @@ fn bundle_and_metadata_are_posted_as_multipart_and_receipt_is_returned() {
     let message = job(data.path(), &server.url, request)
         .deliver(probe.clone())
         .unwrap();
-    assert_eq!(message, "诊断包已发送给技术支持，回执编号：R-20261211-42");
+    assert_eq!(
+        message.to_string(),
+        "诊断包已发送给技术支持，回执编号：R-20261211-42"
+    );
     assert!(outbox(data.path()).is_empty(), "发送成功后删除本地暂存包");
 
     let requests = server.requests();
@@ -402,7 +417,7 @@ fn bundle_and_metadata_are_posted_as_multipart_and_receipt_is_returned() {
     assert!(!entries.keys().any(|name| name.contains("install-id")));
 
     let steps = probe.steps.lock().unwrap();
-    assert_eq!(steps.first().unwrap().1, "正在生成诊断包");
+    assert_eq!(steps.first().unwrap().1.to_string(), "正在生成诊断包");
     assert_eq!(steps.last().unwrap().0, Some(1.0));
 }
 
@@ -418,7 +433,7 @@ fn server_errors_are_retried_with_backoff_and_the_same_idempotency_key() {
     let message = job(data.path(), &server.url, manual())
         .deliver(probe.clone())
         .unwrap();
-    assert_eq!(message, "诊断包已发送给技术支持");
+    assert_eq!(message.to_string(), "诊断包已发送给技术支持");
     let requests = server.requests();
     assert_eq!(requests.len(), 3);
     let keys: Vec<_> = requests
@@ -429,12 +444,13 @@ fn server_errors_are_retried_with_backoff_and_the_same_idempotency_key() {
     assert_eq!(requests[0].part("bundle"), requests[2].part("bundle"));
     let steps = probe.steps.lock().unwrap();
     assert!(steps.iter().any(|(_, text)| {
-        text.starts_with("第 1 次发送失败（服务暂时无法处理（HTTP 503）：维护中）")
+        text.to_string()
+            .starts_with("第 1 次发送失败（服务暂时无法处理（HTTP 503）：维护中）")
     }));
     assert!(
         steps
             .iter()
-            .any(|(_, text)| text.starts_with("第 2 次发送失败"))
+            .any(|(_, text)| text.to_string().starts_with("第 2 次发送失败"))
     );
 }
 
@@ -491,7 +507,7 @@ fn stalled_requests_time_out_and_are_retried_a_limited_number_of_times() {
         result,
         Err(SendError::Failed {
             attempts: 2,
-            reason: "请求超时".into()
+            reason: text!("diagnostics.upload.timeout")
         })
     );
     assert!(started.elapsed() < Duration::from_secs(3));
@@ -508,7 +524,8 @@ fn failed_uploads_keep_the_package_and_only_the_latest_few_are_retained() {
     for _ in 0..KEEP_FAILED + 1 {
         let error = job(data.path(), &endpoint, manual())
             .deliver(Arc::new(Probe::default()))
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(
             error.starts_with("诊断包发送失败（已尝试 3 次）："),
             "{error}"
@@ -538,7 +555,7 @@ fn cancelling_discards_the_package_without_sending() {
     let error = job(data.path(), &server.url, manual())
         .deliver(probe)
         .unwrap_err();
-    assert_eq!(error, "已取消");
+    assert_eq!(error.to_string(), "已取消");
     assert!(outbox(data.path()).is_empty());
     assert!(server.requests().is_empty());
 }

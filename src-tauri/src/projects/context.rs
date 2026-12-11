@@ -1,4 +1,5 @@
-use super::{Projects, check_real, error, invalid, package};
+use super::{Projects, check_real, invalid, package};
+use crate::i18n::{Text, text};
 use crate::settings::{PROJECT_FILE, ProjectStore};
 use std::fmt;
 use std::fs;
@@ -10,7 +11,7 @@ pub struct ProjectContext {
     id: String,
     name: String,
     dir: PathBuf,
-    blocked: Vec<(String, String)>,
+    blocked: Vec<(String, Text)>,
     hub: Projects,
 }
 
@@ -30,7 +31,10 @@ fn ensure_dir(path: &Path) -> io::Result<()> {
         _ => {}
     }
     if !check_real(path)?.is_dir() {
-        return Err(invalid(format!("项目目录不可用：{}", path.display())));
+        return Err(invalid(text!(
+            "projects.dirUnavailable",
+            path = path.display().to_string()
+        )));
     }
     Ok(())
 }
@@ -43,7 +47,7 @@ impl Projects {
             .get(id)
             .into_iter()
             .flatten()
-            .map(|problem| (problem.module.clone(), problem.to_string()))
+            .map(|problem| (problem.module.clone(), problem.describe()))
             .collect();
         Ok(ProjectContext {
             id: project.id,
@@ -74,11 +78,11 @@ impl ProjectContext {
 
     pub(crate) fn with_settings<T>(
         &self,
-        work: impl FnOnce(&ProjectStore) -> Result<T, String>,
-    ) -> Result<T, String> {
-        let state = self.hub.state().map_err(|e| e.to_string())?;
+        work: impl FnOnce(&ProjectStore) -> Result<T, crate::i18n::Text>,
+    ) -> Result<T, crate::i18n::Text> {
+        let state = self.hub.state()?;
         if !state.projects.iter().any(|p| p.id == self.id) {
-            return Err(error("找不到项目").to_string());
+            return Err(text!("projects.notFound"));
         }
         let portable = self.dir.join("portable");
         let usable = check_real(&self.dir)
@@ -86,9 +90,9 @@ impl ProjectContext {
             .and_then(|m| {
                 m.is_dir()
                     .then_some(())
-                    .ok_or_else(|| invalid("项目资源目录不可用"))
+                    .ok_or_else(|| invalid(text!("projects.portableUnavailable")))
             });
-        usable.map_err(|e| e.to_string())?;
+        usable?;
         let local = || {
             let path = self.dir.join("local");
             ensure_dir(&path)?;
@@ -104,10 +108,13 @@ impl ProjectContext {
 
     fn module_dir(&self, area: &str, module: &str) -> io::Result<PathBuf> {
         if module.chars().count() > 64 || !package::valid_part(module) {
-            return Err(invalid(format!("模块名无效：{module}")));
+            return Err(invalid(text!("projects.moduleInvalid", module = module)));
         }
         if area == "portable" && module.eq_ignore_ascii_case(PROJECT_FILE) {
-            return Err(invalid(format!("{PROJECT_FILE} 是项目设置的保留文件名")));
+            return Err(invalid(text!(
+                "projects.moduleReserved",
+                file = PROJECT_FILE
+            )));
         }
         if let Some((_, reason)) = self.blocked.iter().find(|(name, _)| name == module) {
             return Err(invalid(reason.clone()));
@@ -290,7 +297,7 @@ mod tests {
     impl crate::settings::ModuleSettings for Report {
         const NAME: &'static str = "example-report";
 
-        fn validate(&self) -> Result<(), String> {
+        fn validate(&self) -> Result<(), crate::i18n::Text> {
             if self.report_title.is_empty() {
                 Err("标题不能为空".into())
             } else {

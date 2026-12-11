@@ -29,23 +29,26 @@
 托盘菜单固定为“显示主窗口”、产品菜单项、“退出”。产品在 `product::setup` 中追加自己的项，不需要新的产品入口函数：
 
 ```rust
+use crate::i18n::text;
 use tauri::Emitter;
 
 pub fn setup(app: &AppHandle) -> Result<(), String> {
-    crate::tray::add_menu_item(app, "new-note", "新建备注", |app| {
+    crate::tray::add_menu_item(app, "new-note", text!("example.tray.newNote"), |app| {
         let _ = app.emit("example:new-note", ());
-    })?;
+    })
+    .map_err(|e| e.localized())?;
     Ok(())
 }
 ```
 
-菜单项编号不能重复，也不能以 `tray:` 开头（框架保留）。产品未开启托盘时调用不做任何事，因此同一份产品代码可以随配置开关。回调在主线程执行，耗时工作交给后台任务。
+菜单文字写成 `text!(...)`，键与各语言译文写在 [product/messages](../src-tauri/src/product/messages/) 下的 JSON 中（见[界面文案与多语言](i18n.md#rust产出可翻译的文案)），按当前界面语言显示，切换语言后随之更新。菜单项编号不能重复，也不能以 `tray:` 开头（框架保留）。产品未开启托盘时调用不做任何事，因此同一份产品代码可以随配置开关。回调在主线程执行，耗时工作交给后台任务。
 
 ## 托盘
 
 - 图标使用应用图标，悬停提示为产品名。
 - 左键单击恢复并聚焦主窗口（包括隐藏和最小化的窗口）；右键弹出菜单。
 - 菜单“退出”与点关闭按钮走同一套关闭流程，见下文。
+- 菜单文字按当前界面语言显示。在设置页切换语言后，`set_language` 调用 `tray::localize` 立即按新语言重建菜单；界面语言为“跟随系统”时，应用运行期间更改 Windows 显示语言不会更新菜单，重启应用后生效。
 
 ## 关闭窗口时最小化到托盘
 
@@ -60,7 +63,7 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
 
 从托盘“退出”时，如果有未保存的修改，先把窗口显示出来再询问；用户选择“取消”后应用继续运行，之后再点关闭仍隐藏到托盘。没有未保存的修改时直接退出，不闪现窗口。
 
-第一次隐藏到托盘时弹出一次提示，说明应用仍在运行、如何恢复和完全退出。提示是否已显示记在设置的 `trayHintShown` 中，之后不再出现。没有使用气泡通知：Tauri 的托盘图标不对外提供通知区域图标的编号，无法对同一个图标发送气泡；Windows 通知还需要应用注册 AppUserModelID，安装版与调试版行为不一致。
+第一次隐藏到托盘时弹出一次提示，说明应用仍在运行、如何恢复和完全退出，按弹出时的界面语言显示。提示是否已显示记在设置的 `trayHintShown` 中，之后不再出现。没有使用气泡通知：Tauri 的托盘图标不对外提供通知区域图标的编号，无法对同一个图标发送气泡；Windows 通知还需要应用注册 AppUserModelID，安装版与调试版行为不一致。
 
 与其他机制的关系：
 
@@ -129,7 +132,7 @@ $env:LY_DESKTOP_TRAY_AUTOSTART = "tray,autostart"; pnpm dev
 | 层 | 覆盖 |
 | --- | --- |
 | Rust 单元测试 | 关闭决策（隐藏、询问、提醒、退出、取消退出后回到隐藏、提示只出现一次）、配置解析、隐藏启动条件、自启动的写入、禁用识别、对账与路径改写，以及真实注册表实现（在 `HKCU\Software\ly-desktop-template-test-<随机>` 下读写后删除） |
-| 前端测试 | [tray-autostart.test.tsx](../tests/tray-autostart.test.tsx)：开关保存、依赖关系、对账提示、写入失败、能力未开启时隐藏 |
+| 前端测试 | [tray-autostart.test.tsx](../tests/tray-autostart.test.tsx)：开关保存、依赖关系、对账提示、写入失败、能力未开启时隐藏、英文界面 |
 | 冒烟测试 | [tray.spec.ts](../smoke/tray.spec.ts) 经环境变量开启托盘：有未保存修改时关窗只隐藏不询问、首次提示一次、再次启动恢复窗口与修改；带 `--autostart` 启动时窗口隐藏，再次启动时出现 |
 
 托盘菜单的“退出”在冒烟测试中没有覆盖：菜单项编号由 muda 运行时分配，无法从测试进程可靠地点击。它与关闭按钮共用同一关闭流程，由单元测试覆盖决策。冒烟测试不写真实的 `Run` 键。

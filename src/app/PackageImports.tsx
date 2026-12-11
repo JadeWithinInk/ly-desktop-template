@@ -14,7 +14,7 @@ import { useI18n, type I18n } from "../i18n";
 function message(
   results: PackageImport[],
   view: () => void,
-  t: I18n["t"],
+  { t, text }: I18n,
 ): SnackbarMessage {
   const parts: string[] = [];
   const imported = results.flatMap((r) =>
@@ -31,7 +31,7 @@ function message(
     );
   for (const r of results)
     if (r.status === "failed")
-      parts.push(t("imports.failed", { file: r.file, error: r.error }));
+      parts.push(t("imports.failed", { file: r.file, error: text(r.error) }));
   const failed = results.some((r) => r.status === "failed");
   return {
     text: parts.join(t("common.sentenceSeparator")),
@@ -47,10 +47,10 @@ export function PackageImports() {
   const { show } = useSnackbar();
   const navigate = useNavigate();
   const { projects } = useApp();
-  const { t } = useI18n();
-  const latest = useRef({ show, navigate, refresh: projects.refresh, t });
+  const i18n = useI18n();
+  const latest = useRef({ show, navigate, refresh: projects.refresh, i18n });
   useEffect(() => {
-    latest.current = { show, navigate, refresh: projects.refresh, t };
+    latest.current = { show, navigate, refresh: projects.refresh, i18n };
   });
   useEffect(() => {
     if (!desktop) return;
@@ -60,9 +60,11 @@ export function PackageImports() {
       call("projects_take_imported")
         .then((results) => {
           if (!results.length) return;
-          const { show, refresh, t } = latest.current;
+          const { show, refresh, i18n } = latest.current;
           if (results.some((r) => r.status === "imported")) void refresh();
-          show(message(results, () => latest.current.navigate("/projects"), t));
+          show(
+            message(results, () => latest.current.navigate("/projects"), i18n),
+          );
         })
         .catch((e) => console.error(e));
     void listen(projectsImported, () => void take())

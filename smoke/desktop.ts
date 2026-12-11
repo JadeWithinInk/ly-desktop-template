@@ -256,7 +256,9 @@ export class DesktopApp {
   }
 
   async close() {
-    await this.page.getByRole("button", { name: "关闭窗口" }).click();
+    await this.page
+      .getByRole("button", { name: /^(关闭窗口|Close window)$/ })
+      .click();
     return this.waitForExit();
   }
 }
@@ -274,6 +276,16 @@ export class Workspace {
     this.dataDir = join(root, "data");
     this.webviewDir = join(root, "webview");
     mkdirSync(this.webviewDir, { recursive: true });
+    this.useLanguage("zh-CN");
+  }
+
+  /** 界面语言默认跟随 Windows 显示语言；冒烟测试按中文文本定位元素，固定为简体中文，与运行机器的语言无关。 */
+  useLanguage(language: string) {
+    mkdirSync(this.dataDir, { recursive: true });
+    writeFileSync(
+      join(this.dataDir, "settings.json"),
+      JSON.stringify({ schema: 2, language }),
+    );
   }
 
   private env(debugging: boolean) {

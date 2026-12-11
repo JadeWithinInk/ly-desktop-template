@@ -1,3 +1,4 @@
+use crate::i18n::text;
 use crate::projects::atomic_file;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -141,12 +142,14 @@ pub struct Placement {
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Saved, String> {
+    // i18n-exempt 只写入日志，不显示给用户
     let value: Value = serde_json::from_slice(bytes).map_err(|e| format!("内容无效：{e}"))?;
     match value.get("version").and_then(Value::as_u64) {
         Some(version) if version == VERSION as u64 => {}
-        Some(version) => return Err(format!("不认识的版本 {version}")),
-        None => return Err("缺少版本字段".into()),
+        Some(version) => return Err(format!("不认识的版本 {version}")), // i18n-exempt 只写入日志
+        None => return Err("缺少版本字段".into()),                      // i18n-exempt 只写入日志
     }
+    // i18n-exempt 只写入日志，不显示给用户
     let saved: Saved = serde_json::from_value(value).map_err(|e| format!("内容无效：{e}"))?;
     let plausible = saved.scale.is_finite()
         && (0.25..=16.0).contains(&saved.scale)
@@ -157,7 +160,7 @@ pub fn parse(bytes: &[u8]) -> Result<Saved, String> {
     if plausible {
         Ok(saved)
     } else {
-        Err("位置、尺寸或缩放超出范围".into())
+        Err("位置、尺寸或缩放超出范围".into()) // i18n-exempt 只写入日志
     }
 }
 
@@ -212,7 +215,7 @@ pub fn open(app: &AppHandle, root: &Path, hidden: bool) -> Result<(), Box<dyn Er
         .iter()
         .find(|w| w.label == LABEL)
         .cloned()
-        .ok_or("缺少主窗口配置")?;
+        .ok_or_else(|| text!("window.mainMissing"))?;
     let path = root.join(FILE);
     let min = MinSize {
         width: config.min_width.unwrap_or(0.0),

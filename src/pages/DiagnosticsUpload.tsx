@@ -56,7 +56,7 @@ export function SendDialog({
   const [contact, setContact] = useState("");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
-  const { t, rich } = useI18n();
+  const { t, rich, text } = useI18n();
   const send = async () => {
     setStarting(true);
     setError("");
@@ -107,7 +107,7 @@ export function SendDialog({
             <li key={item.path}>
               {rich("diagnostics.contentItem", {
                 path: <Text variant="data">{item.path}</Text>,
-                description: item.description,
+                description: text(item.description),
               })}
             </li>
           ))}
@@ -115,9 +115,11 @@ export function SendDialog({
         <Text as="p">{t("diagnostics.sendExtra")}</Text>
         <Text as="p">{t("diagnostics.excludedTitle")}</Text>
         <ul>
-          {status.excluded.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
+          {status.excluded
+            .map((item) => text(item))
+            .map((item) => (
+              <li key={item}>{item}</li>
+            ))}
         </ul>
         <TextArea
           label={t("diagnostics.descriptionLabel")}
@@ -145,7 +147,7 @@ export function SendDialog({
 
 function LatestUpload() {
   const { tasks } = useTasks();
-  const { t } = useI18n();
+  const { t, text } = useI18n();
   const task = tasks.find((task) => task.module === diagnosticsUploadModule);
   if (!task) return null;
   if (task.status === "running")
@@ -157,16 +159,17 @@ function LatestUpload() {
             task.progress === null ? undefined : Math.round(task.progress * 100)
           }
         />
-        {task.step && (
+        {text(task.step) && (
           <Text as="p" role="status">
-            {task.step}
+            {text(task.step)}
           </Text>
         )}
       </Stack>
     );
   if (task.status === "succeeded")
-    return <Alert tone="ok">{task.message}</Alert>;
-  if (task.status === "failed") return <Failure text={task.message ?? ""} />;
+    return <Alert tone="ok">{task.message && text(task.message)}</Alert>;
+  if (task.status === "failed")
+    return <Failure text={task.message ? text(task.message) : ""} />;
   return (
     <Text as="p" muted>
       {t("diagnostics.uploadCancelled")}
@@ -180,12 +183,12 @@ export function UploadSection() {
   const [composing, setComposing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [settingError, setSettingError] = useState("");
-  const { t } = useI18n();
+  const { t, text } = useI18n();
   if (!status?.configured) return <Failure text={error} />;
   if (status.problem)
     return (
       <Alert tone="warn">
-        {t("diagnostics.misconfigured", { problem: status.problem })}
+        {t("diagnostics.misconfigured", { problem: text(status.problem) })}
       </Alert>
     );
   const sending = tasks.some(

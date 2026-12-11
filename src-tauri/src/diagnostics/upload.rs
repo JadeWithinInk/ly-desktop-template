@@ -1,4 +1,5 @@
 use super::{LOG_BUDGET, Registered, Sources, log_files, session::PreviousRun, write_bundle};
+use crate::i18n::{Text, number, text};
 use crate::projects::atomic_file;
 use reqwest::{
     Url,
@@ -80,23 +81,24 @@ fn loopback(url: &Url) -> bool {
 }
 
 impl Config {
-    pub fn bundled() -> Result<Self, String> {
+    pub fn bundled() -> Result<Self, Text> {
         serde_json::from_str(include_str!("../../diagnostics.json"))
-            .map_err(|e| format!("诊断回传配置 diagnostics.json 格式无效：{e}"))
+            .map_err(|e| text!("diagnostics.config.invalid", error = e.to_string()))
     }
 
-    pub fn target(&self) -> Result<Option<Target>, String> {
+    pub fn target(&self) -> Result<Option<Target>, Text> {
         if !self.enabled {
             return Ok(None);
         }
-        let endpoint = Url::parse(self.endpoint.trim()).map_err(|_| "诊断回传地址无效")?;
+        let endpoint =
+            Url::parse(self.endpoint.trim()).map_err(|_| text!("diagnostics.config.endpoint"))?;
         let local_http =
             cfg!(debug_assertions) && endpoint.scheme() == "http" && loopback(&endpoint);
         if endpoint.scheme() != "https" && !local_http {
-            return Err("诊断回传地址必须使用 HTTPS（开发构建允许本机 HTTP 地址）".into());
+            return Err(text!("diagnostics.config.https"));
         }
         if !endpoint.username().is_empty() || endpoint.password().is_some() {
-            return Err("诊断回传地址不能包含用户名或密码，请改用请求头".into());
+            return Err(text!("diagnostics.config.credentials"));
         }
         let product = self.product.trim();
         if product.len() > 64
@@ -104,22 +106,20 @@ impl Config {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
         {
-            return Err("诊断回传的 product 只能含字母、数字、.、-、_，最长 64 个字符".into());
+            return Err(text!("diagnostics.config.product"));
         }
         if !MAX_BYTES_RANGE.contains(&self.max_bytes) {
-            return Err("诊断回传的 maxBytes 应在 1 MiB 到 512 MiB 之间".into());
+            return Err(text!("diagnostics.config.maxBytes"));
         }
         let mut headers = HeaderMap::new();
         for (name, value) in &self.headers {
             let parsed = HeaderName::from_bytes(name.as_bytes())
-                .map_err(|_| format!("诊断回传请求头名称无效：{name}"))?;
+                .map_err(|_| text!("diagnostics.config.headerName", name = name))?;
             if RESERVED_HEADERS.contains(&parsed.as_str()) {
-                return Err(format!(
-                    "诊断回传请求头 {name} 由应用设置，不能在配置中指定"
-                ));
+                return Err(text!("diagnostics.config.headerReserved", name = name));
             }
             let value = HeaderValue::from_str(value)
-                .map_err(|_| format!("诊断回传请求头 {name} 的值无效"))?;
+                .map_err(|_| text!("diagnostics.config.headerValue", name = name))?;
             headers.insert(parsed, value);
         }
         Ok(Some(Target {
@@ -130,9 +130,9 @@ impl Config {
         }))
     }
 
-    pub fn ready(&self) -> Result<Target, String> {
+    pub fn ready(&self) -> Result<Target, Text> {
         self.target()?
-            .ok_or_else(|| "此应用未配置诊断回传，请导出诊断包后手动发送".into())
+            .ok_or_else(|| text!("diagnostics.config.disabled"))
     }
 }
 
@@ -184,7 +184,7 @@ impl Policy {
 
 pub trait Monitor: Send + Sync {
     fn cancelled(&self) -> bool;
-    fn step(&self, ratio: Option<f64>, text: String);
+    fn step(&self, ratio: Option<f64>, text: Text);
 }
 
 impl Monitor for crate::tasks::TaskHandle {
@@ -192,7 +192,7 @@ impl Monitor for crate::tasks::TaskHandle {
         self.check().is_err()
     }
 
-    fn step(&self, ratio: Option<f64>, text: String) {
+    fn step(&self, ratio: Option<f64>, text: Text) {
         self.progress(ratio, text);
     }
 }
@@ -222,14 +222,20 @@ pub struct Request {
 }
 
 impl Request {
-    pub fn checked(self) -> Result<Self, String> {
+    pub fn checked(self) -> Result<Self, Text> {
         let description = self.description.trim().to_owned();
         let contact = self.contact.trim().to_owned();
         if description.chars().count() > DESCRIPTION_LIMIT {
-            return Err(format!("问题描述最多 {DESCRIPTION_LIMIT} 个字符"));
+            return Err(text!(
+                "diagnostics.upload.descriptionTooLong",
+                max = number(DESCRIPTION_LIMIT as f64)
+            ));
         }
         if contact.chars().count() > CONTACT_LIMIT {
-            return Err(format!("联系方式最多 {CONTACT_LIMIT} 个字符"));
+            return Err(text!(
+                "diagnostics.upload.contactTooLong",
+                max = number(CONTACT_LIMIT as f64)
+            ));
         }
         Ok(Self {
             description,
@@ -279,26 +285,37 @@ pub enum SendError {
     },
     Failed {
         attempts: u32,
-        reason: String,
+        reason: Text,
     },
 }
 
 impl SendError {
-    fn text(&self) -> String {
+    fn text(&self) -> Text {
         match self {
-            Self::Cancelled => "已取消".into(),
+            Self::Cancelled => cancelled(),
             Self::Rejected {
                 status,
                 message: Some(message),
-            } => format!("技术支持服务拒绝了诊断包（HTTP {status}）：{message}"),
+            } => text!(
+                "diagnostics.upload.rejectedWithMessage",
+                status = *status,
+                message = message
+            ),
             Self::Rejected { status, .. } => {
-                format!("技术支持服务拒绝了诊断包（HTTP {status}）")
+                text!("diagnostics.upload.rejected", status = *status)
             }
-            Self::Failed { attempts, reason } => {
-                format!("诊断包发送失败（已尝试 {attempts} 次）：{reason}")
-            }
+            Self::Failed { attempts, reason } => text!(
+                "diagnostics.upload.failed",
+                count = number(f64::from(*attempts)),
+                reason = reason.clone()
+            ),
         }
     }
+}
+
+/// 整数参数按当前语言格式化；`i18n::number` 以浮点数保存，Rust 渲染时会显示为 `3.0`。
+fn cancelled() -> Text {
+    text!("diagnostics.upload.cancelled")
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -316,7 +333,7 @@ struct Counting<R> {
 impl<R: Read> Read for Counting<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.monitor.cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "已取消"));
+            return Err(io::Error::new(io::ErrorKind::Interrupted, cancelled()));
         }
         let read = self.inner.read(buf)?;
         self.sent += read as u64;
@@ -325,10 +342,10 @@ impl<R: Read> Read for Counting<R> {
             self.reported = self.sent;
             self.monitor.step(
                 Some(self.sent as f64 / self.total.max(1) as f64),
-                format!(
-                    "正在上传诊断包：{} / {}",
-                    megabytes(self.sent),
-                    megabytes(self.total)
+                text!(
+                    "diagnostics.upload.progress",
+                    sent = megabytes(self.sent),
+                    total = megabytes(self.total)
                 ),
             );
         }
@@ -401,11 +418,11 @@ fn retry_after(response: &Response, policy: &Policy) -> Option<Duration> {
     Some(Duration::from_secs(seconds).min(policy.max_wait))
 }
 
-fn network_reason(error: &reqwest::Error) -> &'static str {
+fn network_reason(error: &reqwest::Error) -> Text {
     if error.is_timeout() {
-        "请求超时"
+        text!("diagnostics.upload.timeout")
     } else {
-        "无法连接技术支持服务或连接中断"
+        text!("diagnostics.upload.unreachable")
     }
 }
 
@@ -431,7 +448,7 @@ pub fn send(
     let size = fs::metadata(file)
         .map_err(|e| SendError::Failed {
             attempts: 0,
-            reason: format!("无法读取诊断包：{e}"),
+            reason: text!("diagnostics.upload.readFailed", error = e),
         })?
         .len();
     let file_name = file
@@ -447,16 +464,16 @@ pub fn send(
         .build()
         .map_err(|e| SendError::Failed {
             attempts: 0,
-            reason: format!("无法初始化网络客户端：{e}"),
+            reason: text!("diagnostics.upload.clientFailed", error = e.to_string()),
         })?;
-    let mut last = String::new();
+    let mut last = Text::Raw(String::new());
     for attempt in 1..=policy.attempts.max(1) {
         if monitor.cancelled() {
             return Err(SendError::Cancelled);
         }
         let source = File::open(file).map_err(|e| SendError::Failed {
             attempts: attempt - 1,
-            reason: format!("无法读取诊断包：{e}"),
+            reason: text!("diagnostics.upload.readFailed", error = e),
         })?;
         let body = Counting {
             inner: Cursor::new(parts.head.clone())
@@ -502,8 +519,12 @@ pub fn send(
                     });
                 }
                 last = match message {
-                    Some(message) => format!("服务暂时无法处理（HTTP {code}）：{message}"),
-                    None => format!("服务暂时无法处理（HTTP {code}）"),
+                    Some(message) => text!(
+                        "diagnostics.upload.unavailableWithMessage",
+                        status = code,
+                        message = message
+                    ),
+                    None => text!("diagnostics.upload.unavailable", status = code),
                 };
                 wait.unwrap_or_else(|| policy.wait(attempt))
             }
@@ -512,16 +533,18 @@ pub fn send(
                     return Err(SendError::Cancelled);
                 }
                 tracing::warn!(attempt, %error, "诊断包发送失败");
-                last = network_reason(&error).into();
+                last = network_reason(&error);
                 policy.wait(attempt)
             }
         };
         if attempt < policy.attempts {
             monitor.step(
                 None,
-                format!(
-                    "第 {attempt} 次发送失败（{last}），{} 秒后重试",
-                    wait.as_secs_f64().ceil()
+                text!(
+                    "diagnostics.upload.retrying",
+                    attempt = attempt,
+                    reason = last.clone(),
+                    count = number(wait.as_secs_f64().ceil())
                 ),
             );
             pause(wait, monitor.as_ref())?;
@@ -622,11 +645,11 @@ impl Job {
         Ok(fs::metadata(path)?.len())
     }
 
-    fn package(&self, path: &Path) -> Result<u64, String> {
+    fn package(&self, path: &Path) -> Result<u64, Text> {
         let max = self.target.max_bytes;
         let mut size = self
             .build(path, self.log_budget)
-            .map_err(|e| format!("诊断包生成失败：{e}"))?;
+            .map_err(|e| text!("diagnostics.upload.buildFailed", error = e))?;
         if size > max {
             let logs: u64 = log_files(&self.sources.log_dir)
                 .iter()
@@ -636,21 +659,22 @@ impl Job {
             tracing::info!(size, max, budget, "诊断包超过回传上限，缩减日志后重新生成");
             size = self
                 .build(path, budget)
-                .map_err(|e| format!("诊断包生成失败：{e}"))?;
+                .map_err(|e| text!("diagnostics.upload.buildFailed", error = e))?;
         }
         if size > max {
-            return Err(format!(
-                "诊断包压缩后 {}，超过技术支持服务允许的 {}，未发送",
-                megabytes(size),
-                megabytes(max)
+            return Err(text!(
+                "diagnostics.upload.tooLarge",
+                size = megabytes(size),
+                max = megabytes(max)
             ));
         }
         Ok(size)
     }
 
-    pub fn deliver(self, monitor: Arc<dyn Monitor>) -> Result<String, String> {
+    pub fn deliver(self, monitor: Arc<dyn Monitor>) -> Result<Text, Text> {
         let outbox = self.dir.join("outbox");
-        fs::create_dir_all(&outbox).map_err(|e| format!("无法创建诊断包暂存目录：{e}"))?;
+        fs::create_dir_all(&outbox)
+            .map_err(|e| text!("diagnostics.upload.outboxFailed", error = e))?;
         let upload_id = uuid::Uuid::new_v4().to_string();
         let file_name = format!(
             "diagnostics-{}-{}.zip",
@@ -658,13 +682,14 @@ impl Job {
             &upload_id[..8]
         );
         let path = outbox.join(&file_name);
-        monitor.step(None, "正在生成诊断包".into());
-        let kept = |reason: String| {
+        monitor.step(None, text!("diagnostics.upload.preparing"));
+        let kept = |reason: Text| {
             prune(&outbox, KEEP_FAILED);
             tracing::warn!(%reason, path = %path.display(), "诊断包未发送，已保留在本机");
-            format!(
-                "{reason}。诊断包已保留在 {}，可稍后重新发送，或将该文件通过其他方式交给技术支持",
-                path.display()
+            text!(
+                "diagnostics.upload.kept",
+                reason = reason,
+                path = path.display().to_string()
             )
         };
         let discard = || {
@@ -681,9 +706,10 @@ impl Job {
         }
         let install_id = install_id(&self.dir).map_err(|e| {
             discard();
-            format!("无法生成安装编号：{e}")
+            text!("diagnostics.upload.installIdFailed", error = e)
         })?;
-        let digest = sha256(&path).map_err(|e| kept(format!("无法读取诊断包：{e}")))?;
+        let digest =
+            sha256(&path).map_err(|e| kept(text!("diagnostics.upload.readFailed", error = e)))?;
         let metadata = serde_json::to_vec(&Metadata {
             format: "ly-desktop-diagnostics-upload",
             version: 1,
@@ -702,7 +728,7 @@ impl Job {
             },
             created_at: chrono::Local::now().to_rfc3339(),
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Text::Raw(e.to_string()))?;
         tracing::info!(upload = %upload_id, bytes = size, "开始发送诊断包");
         match send(
             &self.target,
@@ -716,8 +742,8 @@ impl Job {
                 discard();
                 tracing::info!(upload = %upload_id, receipt = ?accepted.receipt, attempts = accepted.attempts, "诊断包已发送");
                 Ok(match accepted.receipt {
-                    Some(receipt) => format!("诊断包已发送给技术支持，回执编号：{receipt}"),
-                    None => "诊断包已发送给技术支持".into(),
+                    Some(receipt) => text!("diagnostics.upload.sentWithReceipt", receipt = receipt),
+                    None => text!("diagnostics.upload.sent"),
                 })
             }
             Err(SendError::Cancelled) => {

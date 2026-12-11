@@ -328,7 +328,14 @@ test("项目列表 → 标出需要更高版本、已损坏的项目及迁移失
       ],
       problems: {
         b: [
-          { module: "vision", kind: "failed", reason: "缺少配置" },
+          {
+            module: "vision",
+            kind: "failed",
+            reason: {
+              key: "projects.migration.stageFailed",
+              params: { error: "缺少配置" },
+            },
+          },
           { module: "report", kind: "newer", version: 4, supported: 2 },
         ],
       },

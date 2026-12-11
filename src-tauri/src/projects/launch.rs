@@ -1,4 +1,5 @@
 use super::{Project, Projects};
+use crate::i18n::{Text, text};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,31 +10,29 @@ pub const PROJECTS_IMPORTED: &str = "projects:imported";
 pub(super) const MAX_PER_LAUNCH: usize = 16;
 const MAX_PENDING: usize = 64;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageType {
     pub extension: String,
-    pub description: String,
+    pub description: Text,
 }
 
 impl PackageType {
-    pub fn from_config(config: &tauri::Config) -> Result<Self, String> {
+    pub fn from_config(config: &tauri::Config) -> Result<Self, Text> {
         let association = config
             .bundle
             .file_associations
             .iter()
             .flatten()
             .next()
-            .ok_or("tauri.conf.json 的 bundle.fileAssociations 未配置项目包")?;
+            .ok_or_else(|| text!("projects.launch.noAssociation"))?;
         let extension = association
             .ext
             .first()
             .map(|ext| ext.0.clone())
             .filter(|ext| !ext.is_empty() && ext.chars().all(|c| c.is_ascii_alphanumeric()))
-            .ok_or("项目包扩展名须为字母或数字")?;
-        let description = association
-            .description
-            .clone()
-            .unwrap_or_else(|| format!("{extension} 项目包"));
+            .ok_or_else(|| text!("projects.launch.extensionInvalid"))?;
+        let product = config.product_name.as_deref().unwrap_or(extension.as_str());
+        let description = text!("projects.launch.description", product = product);
         Ok(Self {
             extension,
             description,
@@ -76,7 +75,7 @@ impl PackageType {
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum PackageImport {
     Imported { file: String, project: Project },
-    Failed { file: String, error: String },
+    Failed { file: String, error: Text },
 }
 
 #[derive(Clone)]
@@ -135,7 +134,7 @@ fn import_one(projects: &Projects, path: &Path) -> PackageImport {
             tracing::warn!(path = %path.display(), %err, "无法从启动参数导入项目");
             PackageImport::Failed {
                 file,
-                error: err.to_string(),
+                error: Text::from(err),
             }
         }
     }

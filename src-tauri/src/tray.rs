@@ -1,4 +1,5 @@
 use crate::autostart::{self, Autostart, Notice};
+use crate::i18n::{Text, text};
 use crate::settings::{Preferences, Settings};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -24,7 +25,7 @@ pub struct Features {
 }
 
 impl Features {
-    pub fn current() -> Result<Self, String> {
+    pub fn current() -> Result<Self, Text> {
         Self::resolve(
             include_str!("../tray-autostart.json"),
             cfg!(debug_assertions),
@@ -32,9 +33,9 @@ impl Features {
         )
     }
 
-    fn resolve(bundled: &str, debug: bool, extra: Option<String>) -> Result<Self, String> {
+    fn resolve(bundled: &str, debug: bool, extra: Option<String>) -> Result<Self, Text> {
         let mut features: Self = serde_json::from_str(bundled)
-            .map_err(|e| format!("托盘与开机自启动配置 tray-autostart.json 格式无效：{e}"))?;
+            .map_err(|e| text!("tray.configInvalid", error = e.to_string()))?;
         for name in extra.iter().filter(|_| debug).flat_map(|e| e.split(',')) {
             match name.trim() {
                 "tray" => features.tray = true,
@@ -91,7 +92,7 @@ type Action = Arc<dyn Fn(&AppHandle) + Send + Sync>;
 
 struct Item {
     id: String,
-    text: String,
+    text: Text,
     action: Action,
 }
 
@@ -136,11 +137,11 @@ fn product_name<R: Runtime>(app: &AppHandle<R>) -> String {
         .unwrap_or_else(|| app.package_info().name.clone())
 }
 
-pub fn setup(app: &AppHandle, features: Features) -> Result<(), String> {
+pub fn setup(app: &AppHandle, features: Features) -> Result<(), Text> {
     let settings = app.state::<Preferences>().get();
     let autostart = match features.autostart {
         true => {
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let exe = std::env::current_exe()?;
             let name = autostart::entry_name(&product_name(app), cfg!(debug_assertions));
             Some(Autostart::new(autostart::Registry::user(), name, &exe))
         }
@@ -163,7 +164,7 @@ pub fn setup(app: &AppHandle, features: Features) -> Result<(), String> {
         tracing::warn!(reason = %e, "无法读取开机自启动状态");
     }
     if features.tray {
-        create(app).map_err(|e| format!("无法创建托盘图标：{e}"))?;
+        create(app).map_err(|e| text!("tray.createFailed", error = e.to_string()))?;
     }
     Ok(())
 }
@@ -173,7 +174,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     menu.append(&MenuItem::with_id(
         app,
         SHOW,
-        "显示主窗口",
+        text!("tray.show").localized(),
         true,
         None::<&str>,
     )?)?;
@@ -186,13 +187,19 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         menu.append(&MenuItem::with_id(
             app,
             &item.id,
-            &item.text,
+            item.text.localized(),
             true,
             None::<&str>,
         )?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, QUIT, "退出", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        QUIT,
+        text!("tray.quit").localized(),
+        true,
+        None::<&str>,
+    )?)?;
     Ok(menu)
 }
 
@@ -238,16 +245,17 @@ fn chosen(app: &AppHandle, event: MenuEvent) {
 }
 
 /// 在托盘菜单的“显示主窗口”与“退出”之间追加一项，在 `product::setup` 中调用。
+/// 文字写成 `text!(...)`，按当前界面语言显示，切换语言后随之更新。
 /// 产品未开启托盘时不做任何事。菜单项编号不能重复，也不能以 `tray:` 开头。
 #[allow(dead_code)]
 pub fn add_menu_item(
     app: &AppHandle,
     id: &str,
-    text: &str,
+    text: Text,
     action: impl Fn(&AppHandle) + Send + Sync + 'static,
-) -> Result<(), String> {
+) -> Result<(), Text> {
     let Some(tray) = app.try_state::<Tray>() else {
-        return Err("托盘尚未初始化，请在 product::setup 中追加菜单项".into());
+        return Err(text!("tray.notReady"));
     };
     if !tray.features.tray {
         return Ok(());
@@ -255,17 +263,37 @@ pub fn add_menu_item(
     {
         let mut items = locked(&tray.items);
         if id.is_empty() || id.starts_with("tray:") || items.iter().any(|item| item.id == id) {
-            return Err(format!("托盘菜单项编号无效或重复：{id}"));
+            return Err(text!("tray.itemInvalid", id = id));
         }
         items.push(Item {
             id: id.into(),
-            text: text.into(),
+            text,
             action: Arc::new(action),
         });
     }
-    let icon = app.tray_by_id(TRAY).ok_or("找不到托盘图标")?;
-    icon.set_menu(Some(menu(app).map_err(|e| e.to_string())?))
-        .map_err(|e| e.to_string())
+    rebuild(app)
+}
+
+fn rebuild(app: &AppHandle) -> Result<(), Text> {
+    let icon = app
+        .tray_by_id(TRAY)
+        .ok_or_else(|| text!("tray.iconMissing"))?;
+    menu(app)
+        .and_then(|menu| icon.set_menu(Some(menu)))
+        .map_err(|e| Text::Raw(e.to_string()))
+}
+
+/// 界面语言切换后按新语言重建托盘菜单。
+pub fn localize(app: &AppHandle) {
+    if app
+        .try_state::<Tray>()
+        .is_none_or(|tray| !tray.features.tray)
+    {
+        return;
+    }
+    if let Err(e) = rebuild(app) {
+        tracing::warn!(reason = %e, "无法按新语言更新托盘菜单");
+    }
 }
 
 pub fn reveal(window: &WebviewWindow) {
@@ -328,9 +356,7 @@ pub fn hide<R: Runtime>(window: &WebviewWindow<R>, hint: bool) {
         .spawn(move || {
             rfd::MessageDialog::new()
                 .set_title(&name)
-                .set_description(format!(
-                    "{name} 仍在后台运行。\n\n单击通知区域中的图标可重新打开窗口；右键单击图标并选择“退出”可完全退出。\n\n可在“设置”中关闭“关闭窗口时最小化到托盘”。"
-                ))
+                .set_description(text!("tray.hint", name = name.clone()).localized())
                 .set_level(rfd::MessageLevel::Info)
                 .set_buttons(rfd::MessageButtons::Ok)
                 .show();
@@ -349,14 +375,14 @@ pub fn conceal(app: &AppHandle, concealed: bool) {
     }
 }
 
-fn reconcile(app: &AppHandle) -> Result<(), String> {
+fn reconcile(app: &AppHandle) -> Result<(), Text> {
     let tray = app.state::<Tray>();
     let Some(autostart) = &tray.autostart else {
         return Ok(());
     };
     let preferences = app.state::<Preferences>();
     let wanted = preferences.get().launch_at_login;
-    let (actual, notice) = autostart.reconcile(wanted).map_err(|e| e.to_string())?;
+    let (actual, notice) = autostart.reconcile(wanted)?;
     if let Some(notice) = notice {
         tracing::info!(
             ?notice,
@@ -386,8 +412,8 @@ pub fn tray_autostart_status(
     app: AppHandle,
     tray: State<'_, Tray>,
     preferences: State<'_, Preferences>,
-) -> Result<Status, String> {
-    reconcile(&app).map_err(|e| format!("无法读取开机自启动状态：{e}"))?;
+) -> Result<Status, Text> {
+    reconcile(&app).map_err(|e| text!("tray.readFailed", error = e))?;
     Ok(status(&tray, &preferences.get()))
 }
 
@@ -398,13 +424,13 @@ pub fn tray_autostart_set(
     close_to_tray: bool,
     launch_at_login: bool,
     start_hidden: bool,
-) -> Result<Status, String> {
+) -> Result<Status, Text> {
     let features = tray.features;
     let launch_at_login = features.autostart && launch_at_login;
     if let Some(autostart) = &tray.autostart {
         autostart
             .set(launch_at_login)
-            .map_err(|e| format!("无法修改开机自启动：{e}"))?;
+            .map_err(|e| text!("tray.setFailed", error = e))?;
         *locked(&tray.notice) = None;
     }
     let settings = preferences.update(|s| {

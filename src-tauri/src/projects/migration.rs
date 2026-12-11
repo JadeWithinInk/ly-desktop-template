@@ -1,4 +1,5 @@
 use super::{Projects, Staging, atomic_file, check_real, invalid};
+use crate::i18n::{Text, text};
 use crate::settings::Migration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -40,34 +41,36 @@ impl ModuleDirs {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Problem {
     Newer { version: u32, supported: u32 },
-    Damaged { reason: String },
-    Failed { reason: String },
+    Damaged { reason: Text },
+    Failed { reason: Text },
 }
 
-pub(super) fn damaged(reason: impl ToString) -> Problem {
+pub(super) fn damaged(reason: impl Into<Text>) -> Problem {
     Problem::Damaged {
-        reason: reason.to_string(),
+        reason: reason.into(),
     }
 }
 
-fn failed(reason: impl ToString) -> Problem {
+fn failed(reason: impl Into<Text>) -> Problem {
     Problem::Failed {
-        reason: reason.to_string(),
+        reason: reason.into(),
     }
 }
 
 impl Problem {
-    pub(super) fn describe_project(&self) -> String {
+    pub(super) fn describe_project(&self) -> Text {
         match self {
-            Self::Newer { version, supported } => format!(
-                "项目来自更高版本的应用（格式版本 {version}，本应用支持 {supported}），本版本不能打开"
+            Self::Newer { version, supported } => text!(
+                "projects.problem.newer",
+                version = *version,
+                supported = *supported
             ),
-            Self::Damaged { reason } => format!("项目文件无法读取：{reason}"),
-            Self::Failed { reason } => format!("项目格式迁移失败：{reason}"),
+            Self::Damaged { reason } => text!("projects.problem.damaged", reason = reason.clone()),
+            Self::Failed { reason } => text!("projects.problem.failed", reason = reason.clone()),
         }
     }
 }
@@ -81,31 +84,40 @@ pub struct Unavailable {
     pub(super) problem: Problem,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ModuleProblem {
     pub(super) module: String,
     #[serde(flatten)]
     pub(super) problem: Problem,
 }
 
+impl ModuleProblem {
+    pub(super) fn describe(&self) -> Text {
+        let module = self.module.as_str();
+        match &self.problem {
+            Problem::Newer { version, supported } => text!(
+                "projects.moduleProblem.newer",
+                module = module,
+                version = *version,
+                supported = *supported
+            ),
+            Problem::Damaged { reason } => text!(
+                "projects.moduleProblem.damaged",
+                module = module,
+                reason = reason.clone()
+            ),
+            Problem::Failed { reason } => text!(
+                "projects.moduleProblem.failed",
+                module = module,
+                reason = reason.clone()
+            ),
+        }
+    }
+}
+
 impl fmt::Display for ModuleProblem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let module = &self.module;
-        match &self.problem {
-            Problem::Newer { version, supported } => write!(
-                f,
-                "模块 {module} 的项目数据来自更高版本的应用（数据版本 {version}，本应用支持 {supported}），本版本不能读写"
-            ),
-            Problem::Damaged { reason } => {
-                write!(f, "模块 {module} 的数据版本记录无法读取：{reason}")
-            }
-            Problem::Failed { reason } => {
-                write!(
-                    f,
-                    "模块 {module} 的项目数据迁移失败，原数据已保留：{reason}"
-                )
-            }
-        }
+        self.describe().fmt(f)
     }
 }
 
@@ -158,7 +170,7 @@ impl Registry {
         self
     }
 
-    pub fn open(self, app_root: &Path) -> Result<Projects, String> {
+    pub fn open(self, app_root: &Path) -> Result<Projects, Text> {
         for (index, module) in self.modules.iter().enumerate() {
             let named = !module.name.is_empty()
                 && module.name.len() <= 64
@@ -167,11 +179,11 @@ impl Registry {
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
             if !named || self.modules[..index].iter().any(|m| m.name == module.name) {
-                return Err(format!("项目数据模块名无效或重复：{}", module.name));
+                return Err(text!("projects.moduleNameInvalid", module = module.name));
             }
         }
         Projects::load(app_root, self.chain, self.modules)
-            .map_err(|err| format!("打开项目资料失败：{err}"))
+            .map_err(|err| text!("projects.openFailed", error = err))
     }
 }
 
@@ -187,9 +199,7 @@ pub(super) fn prepare(modules: &[Module], project: &Path) -> Vec<ModuleProblem> 
             .iter()
             .map(|module| ModuleProblem {
                 module: module.name.to_owned(),
-                problem: failed(format!(
-                    "上次迁移被中断且无法自动恢复，原数据在项目的 backups 目录中：{err}"
-                )),
+                problem: failed(text!("projects.migration.recoverFailed", error = &err)),
             })
             .collect();
     }
@@ -220,7 +230,10 @@ pub(super) fn prepare(modules: &[Module], project: &Path) -> Vec<ModuleProblem> 
 fn present(path: &Path) -> io::Result<bool> {
     match check_real(path) {
         Ok(meta) if meta.is_dir() => Ok(true),
-        Ok(_) => Err(invalid(format!("模块目录不可用：{}", path.display()))),
+        Ok(_) => Err(invalid(text!(
+            "projects.migration.moduleDirUnavailable",
+            path = path.display().to_string()
+        ))),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(err) => Err(err),
     }
@@ -239,13 +252,13 @@ fn read_version(dir: &Path) -> Result<Option<u32>, Problem> {
         Err(err) => return Err(damaged(err)),
     };
     if !meta.is_file() || meta.len() > VERSION_LIMIT {
-        return Err(damaged("版本记录不是有效的文件"));
+        return Err(damaged(text!("projects.migration.versionFileInvalid")));
     }
-    let record: VersionRecord =
-        serde_json::from_slice(&fs::read(&path).map_err(damaged)?).map_err(damaged)?;
+    let record: VersionRecord = serde_json::from_slice(&fs::read(&path).map_err(damaged)?)
+        .map_err(|e| damaged(e.to_string()))?;
     parse_version(Some(&record.version))
         .map(Some)
-        .ok_or_else(|| damaged("版本字段无效"))
+        .ok_or_else(|| damaged(text!("projects.versionInvalid")))
 }
 
 fn write_version(dir: &Path, version: u32) -> io::Result<()> {
@@ -266,9 +279,9 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
         } else if meta.is_file() {
             fs::copy(&source, &target)?;
         } else {
-            return Err(invalid(format!(
-                "模块目录中有无法复制的项目：{}",
-                source.display()
+            return Err(invalid(text!(
+                "projects.migration.uncopyable",
+                path = source.display().to_string()
             )));
         }
     }
@@ -298,14 +311,14 @@ struct JournalMove {
 fn relative(project: &Path, path: &Path) -> io::Result<String> {
     let rel = path
         .strip_prefix(project)
-        .map_err(|_| invalid("迁移路径不在项目目录内"))?;
+        .map_err(|_| invalid(text!("projects.migration.pathOutside")))?;
     rel.components()
         .map(|c| match c {
             Component::Normal(part) => part
                 .to_str()
                 .map(str::to_owned)
-                .ok_or_else(|| invalid("迁移路径无效")),
-            _ => Err(invalid("迁移路径无效")),
+                .ok_or_else(|| invalid(text!("projects.migration.pathInvalid"))),
+            _ => Err(invalid(text!("projects.migration.pathInvalid"))),
         })
         .collect::<io::Result<Vec<_>>>()
         .map(|parts| parts.join("/"))
@@ -319,7 +332,7 @@ fn resolve(project: &Path, rel: &str) -> io::Result<PathBuf> {
             (parts.next(), parts.next()),
             (Some(Component::Normal(_)), None)
         ) {
-            return Err(invalid("迁移日志中的路径无效"));
+            return Err(invalid(text!("projects.migration.journalPathInvalid")));
         }
         path.push(part);
     }
@@ -361,7 +374,7 @@ pub(super) fn recover(project: &Path) -> io::Result<()> {
         return Ok(());
     }
     if check_real(&path)?.len() > VERSION_LIMIT * 16 {
-        return Err(invalid("迁移日志过大"));
+        return Err(invalid(text!("projects.migration.journalTooLarge")));
     }
     let journal: Journal = serde_json::from_slice(&fs::read(&path)?)?;
     for step in &journal.moves {
@@ -380,7 +393,10 @@ pub(super) fn recover(project: &Path) -> io::Result<()> {
             fs::rename(&kept, &live)?;
         }
         if !exists(&live)? && step.existed {
-            return Err(invalid(format!("模块目录无法恢复：{}", step.live)));
+            return Err(invalid(text!(
+                "projects.migration.unrecoverable",
+                path = step.live.as_str()
+            )));
         }
     }
     fs::remove_file(&path)?;
@@ -504,7 +520,7 @@ impl Module {
             } else {
                 fs::create_dir(target)
             }
-            .map_err(|e| failed(format!("无法暂存模块目录：{e}")))?;
+            .map_err(|e| failed(text!("projects.migration.stageFailed", error = e)))?;
         }
         match fs::remove_file(dirs.portable.join(VERSION_FILE)) {
             Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(failed(err)),
@@ -512,12 +528,22 @@ impl Module {
         }
         for (version, step) in (from..).zip(&self.migrations[from as usize - 1..]) {
             catch_unwind(AssertUnwindSafe(|| step(&dirs)))
-                .unwrap_or_else(|_| Err("迁移函数异常退出".into()))
-                .map_err(|e| failed(format!("v{version} → v{}：{e}", version + 1)))?;
+                .map_or_else(
+                    |_| Err(text!("projects.migration.panicked")),
+                    |done| done.map_err(Text::from),
+                )
+                .map_err(|e| {
+                    failed(text!(
+                        "projects.migration.step",
+                        from = version,
+                        to = version + 1,
+                        error = e
+                    ))
+                })?;
         }
         for dir in [&dirs.portable, &dirs.local] {
             if !present(dir).map_err(failed)? {
-                return Err(failed("迁移函数删除了模块目录"));
+                return Err(failed(text!("projects.migration.dirRemoved")));
             }
         }
         write_version(&dirs.portable, self.version()).map_err(failed)?;
@@ -544,7 +570,7 @@ impl Module {
         }
         if let Err(err) = swap(project, &moves) {
             let _ = fs::remove_dir(&backup);
-            return Err(failed(format!("替换模块目录失败：{err}")));
+            return Err(failed(text!("projects.migration.swapFailed", error = err)));
         }
         tracing::info!(
             module = self.name,

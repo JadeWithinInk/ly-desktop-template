@@ -237,12 +237,9 @@ fn newer_damaged_and_unmigratable_projects_stay_visible_and_untouched() {
     assert_eq!(by_id(&damaged)["kind"], "damaged");
     assert_eq!(by_id(&damaged)["name"], Value::Null);
     assert_eq!(by_id(&failing)["kind"], "failed");
-    assert!(
-        by_id(&failing)["reason"]
-            .as_str()
-            .unwrap()
-            .contains("示例拒绝")
-    );
+    let reason: crate::i18n::Text =
+        serde_json::from_value(by_id(&failing)["reason"].clone()).unwrap();
+    assert!(reason.to_string().contains("示例拒绝"));
 
     for (id, _) in &files[..3] {
         assert!(hub.switch(id).is_err());

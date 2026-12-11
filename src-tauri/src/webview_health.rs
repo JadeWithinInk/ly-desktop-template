@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use serde::Serialize;
 use std::{
     collections::VecDeque,
@@ -72,6 +73,7 @@ impl Failure {
         }
     }
 
+    // i18n-exempt 故障说明只写入日志与诊断包，面向技术支持
     fn label(self) -> &'static str {
         match self {
             Self::BrowserExited => "浏览器进程退出",
@@ -93,6 +95,7 @@ impl Failure {
     }
 }
 
+// i18n-exempt 故障原因只写入日志与诊断包，面向技术支持
 fn reason_label(reason: COREWEBVIEW2_PROCESS_FAILED_REASON) -> &'static str {
     match reason {
         COREWEBVIEW2_PROCESS_FAILED_REASON_UNEXPECTED => "意外退出",
@@ -114,23 +117,23 @@ pub enum Prompt {
 }
 
 impl Prompt {
-    fn title(self) -> &'static str {
+    fn title(self) -> Text {
         match self {
-            Self::Crashed => "界面多次意外退出",
-            Self::Unresponsive => "界面无响应",
-            Self::BrowserGone => "界面运行环境已退出",
+            Self::Crashed => text!("webview.crashed.title"),
+            Self::Unresponsive => text!("webview.unresponsive.title"),
+            Self::BrowserGone => text!("webview.browserGone.title"),
         }
     }
 
-    fn text(self) -> String {
+    fn text(self) -> Text {
         match self {
-            Self::Crashed => format!(
-                "界面在 {} 秒内意外退出超过 {} 次，已停止自动重新加载。界面中未保存的修改已丢失。\n\n可以再次重新加载，或退出应用。详细信息已写入日志。",
-                RELOAD_WINDOW.as_secs(),
-                RELOADS_PER_WINDOW
+            Self::Crashed => text!(
+                "webview.crashed.body",
+                seconds = RELOAD_WINDOW.as_secs(),
+                times = RELOADS_PER_WINDOW,
             ),
-            Self::Unresponsive => "界面长时间没有响应。\n\n可以继续等待；也可以重新加载界面，界面中未保存的修改将丢失。".into(),
-            Self::BrowserGone => "WebView2 运行环境意外退出，界面无法在当前窗口中恢复。界面中未保存的修改已丢失。\n\n重启应用即可继续使用。详细信息已写入日志。".into(),
+            Self::Unresponsive => text!("webview.unresponsive.body"),
+            Self::BrowserGone => text!("webview.browserGone.body"),
         }
     }
 
@@ -161,12 +164,12 @@ pub enum Choice {
 }
 
 impl Choice {
-    fn label(self) -> &'static str {
+    fn label(self) -> Text {
         match self {
-            Self::Reload => "重新加载",
-            Self::Wait => "等待",
-            Self::Restart => "重启应用",
-            Self::Exit => "退出应用",
+            Self::Reload => text!("webview.choice.reload"),
+            Self::Wait => text!("webview.choice.wait"),
+            Self::Restart => text!("webview.choice.restart"),
+            Self::Exit => text!("webview.choice.exit"),
         }
     }
 }
@@ -392,6 +395,7 @@ struct Record {
 
 static RECENT_FAULTS: Mutex<VecDeque<Record>> = Mutex::new(VecDeque::new());
 
+// i18n-exempt 处理说明只写入日志与诊断包，面向技术支持
 fn handling(failure: Failure, action: Action) -> String {
     match action {
         Action::Reload(0) => "重新加载（已按用户选择结束无响应的渲染进程）".into(),
@@ -410,10 +414,12 @@ fn handling(failure: Failure, action: Action) -> String {
     }
 }
 
+// i18n-exempt 退出码说明只写入日志与诊断包
 fn exit_code_text(code: i32) -> String {
     format!("{code}（0x{:08X}）", code as u32)
 }
 
+// i18n-exempt 故障记录只写入日志与诊断包，面向技术支持
 fn record(fault: &Fault, handling: String, lost_unsaved: bool) {
     let dash = || "—".to_string();
     let reason = fault.reason.map(reason_label);
@@ -600,30 +606,29 @@ impl Health {
     }
 
     fn show(&self, prompt: Prompt) -> Choice {
-        let labels: Vec<String> = prompt
+        let choices: Vec<(Choice, String)> = prompt
             .choices()
             .iter()
-            .map(|c| c.label().to_owned())
+            .map(|c| (*c, c.label().localized()))
             .collect();
+        let labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
         let buttons = match labels.as_slice() {
             [a, b] => rfd::MessageButtons::OkCancelCustom(a.clone(), b.clone()),
             [a, b, c] => rfd::MessageButtons::YesNoCancelCustom(a.clone(), b.clone(), c.clone()),
             _ => unreachable!("对话框只有两到三个选项"),
         };
         let result = rfd::MessageDialog::new()
-            .set_title(prompt.title())
-            .set_description(prompt.text())
+            .set_title(prompt.title().localized())
+            .set_description(prompt.text().localized())
             .set_level(rfd::MessageLevel::Warning)
             .set_buttons(buttons)
             .set_parent(self.window())
             .show();
         match result {
-            rfd::MessageDialogResult::Custom(label) => prompt
-                .choices()
+            rfd::MessageDialogResult::Custom(label) => choices
                 .iter()
-                .copied()
-                .find(|c| c.label() == label)
-                .unwrap_or(prompt.dismissed()),
+                .find(|(_, text)| *text == label)
+                .map_or(prompt.dismissed(), |(choice, _)| *choice),
             _ => prompt.dismissed(),
         }
     }
@@ -695,6 +700,7 @@ impl Health {
             .map_err(|e| e.to_string())?;
         let ids = receiver
             .recv_timeout(Duration::from_secs(5))
+            // i18n-exempt 只写入日志
             .map_err(|_| "读取 WebView2 进程列表超时".to_string())??;
         Ok(ids.into_iter().filter(|id| terminate(*id)).count())
     }
@@ -728,6 +734,7 @@ impl Health {
                 record(
                     &Fault::new(Failure::Heartbeat),
                     format!(
+                        // i18n-exempt 只写入日志与诊断包
                         "页面已 {} 秒没有心跳。调试版可能停在断点上，只记录不询问",
                         silent.as_secs()
                     ),

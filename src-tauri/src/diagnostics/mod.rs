@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use crate::logging;
 use crate::projects::atomic_file;
 use serde::Serialize;
@@ -24,6 +25,7 @@ pub use support::*;
 pub const LOG_BUDGET: u64 = 64 * 1024 * 1024;
 const MODULE_BUDGET: u64 = 16 * 1024 * 1024;
 const SETTINGS_LIMIT: u64 = 8 * 1024 * 1024;
+// i18n-exempt 写入诊断包的占位值，只给技术支持看
 const REDACTED: &str = "<已隐去>";
 const SECRET_HINTS: &[&str] = &[
     "password",
@@ -37,46 +39,46 @@ const SECRET_HINTS: &[&str] = &[
     "authorization",
     "cookie",
 ];
-pub(crate) const CONTENTS: &[(&str, &str)] = &[
-    (
-        "manifest.json",
-        "清单：文件列表、日志截断情况、业务模块收集结果与排除项说明",
-    ),
-    (
-        "app.json",
-        "应用名称、版本、提交、构建时间、数据目录与操作系统版本",
-    ),
-    (
-        "settings.json",
-        "用户设置（含模块设置），疑似凭据的字段值已隐去",
-    ),
-    (
-        "license.json",
-        "授权状态摘要：状态、说明、授权编号与到期时间",
-    ),
-    (
-        "projects.json",
-        "项目概况：数量、编号、格式版本与当前项目，不含名称、描述和项目内容",
-    ),
-    ("services.json", "本机 MCP、在线更新与诊断回传的配置状态"),
-    ("logs/", "保留期内的运行日志，合计最多 64 MiB"),
-];
 
-fn described(path: &str) -> &'static str {
-    CONTENTS
-        .iter()
+pub(crate) fn contents() -> Vec<(&'static str, Text)> {
+    vec![
+        ("manifest.json", text!("diagnostics.contents.manifest")),
+        ("app.json", text!("diagnostics.contents.app")),
+        ("settings.json", text!("diagnostics.contents.settings")),
+        ("license.json", text!("diagnostics.contents.license")),
+        ("projects.json", text!("diagnostics.contents.projects")),
+        ("services.json", text!("diagnostics.contents.services")),
+        (
+            "logs/",
+            text!(
+                "diagnostics.contents.logs",
+                limit = LOG_BUDGET / 1024 / 1024
+            ),
+        ),
+    ]
+}
+
+pub(crate) fn module_contents(name: &str) -> Text {
+    text!("diagnostics.contents.module", name = name)
+}
+
+fn described(path: &str) -> String {
+    contents()
+        .into_iter()
         .find(|(p, _)| *p == path)
-        .map(|(_, d)| *d)
+        .map(|(_, d)| d.to_string())
         .unwrap_or_default()
 }
 
-pub(crate) const EXCLUDED: &[&str] = &[
-    "授权模块的本机存储（licensing/：设备私钥、证书、校验状态）",
-    "激活凭据（只在激活请求中使用，不落盘）",
-    "项目的 portable/ 与 local/ 内容，以及项目名称和描述",
-    "settings.json 中名称像凭据的字段值（以 <已隐去> 代替）",
-    "数据目录中的其他文件（设置备份、项目包、临时文件等）",
-];
+pub(crate) fn excluded() -> Vec<Text> {
+    vec![
+        text!("diagnostics.excluded.licensing"),
+        text!("diagnostics.excluded.activation"),
+        text!("diagnostics.excluded.projects"),
+        text!("diagnostics.excluded.secrets"),
+        text!("diagnostics.excluded.other"),
+    ]
+}
 
 pub trait DiagnosticsModule: Send + Sync + 'static {
     const NAME: &'static str;
@@ -97,14 +99,17 @@ impl ModuleFiles {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
         if !valid {
+            // i18n-exempt 模块收集错误只写入诊断包清单与日志
             return Err(format!("诊断文件名无效：{name}"));
         }
         if self.files.iter().any(|(n, _)| n == name) {
+            // i18n-exempt 模块收集错误只写入诊断包清单与日志
             return Err(format!("诊断文件重复：{name}"));
         }
         let contents = contents.into();
         if self.used + contents.len() as u64 > MODULE_BUDGET {
             return Err(format!(
+                // i18n-exempt 模块收集错误只写入诊断包清单与日志
                 "模块诊断内容超过 {} MiB",
                 MODULE_BUDGET / 1024 / 1024
             ));
@@ -141,7 +146,7 @@ impl Registry {
         self
     }
 
-    pub fn build(self) -> Result<Diagnostics, String> {
+    pub fn build(self) -> Result<Diagnostics, Text> {
         for (index, module) in self.modules.iter().enumerate() {
             let named = !module.name.is_empty()
                 && module
@@ -149,7 +154,7 @@ impl Registry {
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
             if !named || self.modules[..index].iter().any(|m| m.name == module.name) {
-                return Err(format!("诊断模块名无效或重复：{}", module.name));
+                return Err(text!("diagnostics.invalidModule", name = module.name));
             }
         }
         Ok(Diagnostics(Arc::new(self.modules)))
@@ -210,7 +215,7 @@ struct Manifest {
     omitted_logs: Vec<Omitted>,
     modules: Vec<ModuleOutcome>,
     notes: Vec<String>,
-    excluded: &'static [&'static str],
+    excluded: Vec<String>,
 }
 
 struct Bundle<W: Write + Seek> {
@@ -225,19 +230,19 @@ impl<W: Write + Seek> Bundle<W> {
             .large_file(true)
     }
 
-    fn add(&mut self, path: &str, bytes: &[u8], description: impl Into<String>) -> io::Result<()> {
+    fn add(&mut self, path: &str, bytes: &[u8], description: String) -> io::Result<()> {
         self.zip.start_file(path, Self::options())?;
         self.zip.write_all(bytes)?;
         self.manifest.files.push(Listed {
             path: path.to_owned(),
             bytes: bytes.len() as u64,
-            description: description.into(),
+            description,
             truncated_from: None,
         });
         Ok(())
     }
 
-    fn add_json(&mut self, path: &str, value: &Value, description: &str) -> io::Result<()> {
+    fn add_json(&mut self, path: &str, value: &Value, description: String) -> io::Result<()> {
         self.add(path, &serde_json::to_vec_pretty(value)?, description)
     }
 }
@@ -245,6 +250,7 @@ impl<W: Write + Seek> Bundle<W> {
 fn read_limited(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     let meta = path.symlink_metadata()?;
     if !meta.is_file() || meta.len() > limit {
+        // i18n-exempt 只写入诊断包的说明
         return Err(io::Error::other("文件不是普通文件或过大"));
     }
     let mut bytes = Vec::new();
@@ -287,21 +293,25 @@ fn settings(data_dir: &Path, notes: &mut Vec<String>) -> Option<Value> {
                 let hidden = redact(&mut value);
                 if hidden > 0 {
                     notes.push(format!(
+                        // i18n-exempt 诊断包清单中的说明，只给技术支持看
                         "settings.json 中有 {hidden} 个疑似凭据的字段值已隐去"
                     ));
                 }
                 Some(value)
             }
             Err(e) => {
+                // i18n-exempt 诊断包清单中的说明，只给技术支持看
                 notes.push(format!("settings.json 无法解析，未纳入：{e}"));
                 None
             }
         },
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            // i18n-exempt 诊断包清单中的说明，只给技术支持看
             notes.push("尚未生成 settings.json，应用使用默认设置".into());
             None
         }
         Err(e) => {
+            // i18n-exempt 诊断包清单中的说明，只给技术支持看
             notes.push(format!("无法读取 settings.json：{e}"));
             None
         }
@@ -314,17 +324,20 @@ fn project_entry(dir: &Path, id: &str, current: Option<&str>) -> Value {
             read_limited(&dir.join("project.json"), 64 * 1024).map_err(|e| e.to_string())?;
         let value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
         if value.get("id").and_then(Value::as_str) != Some(id) {
+            // i18n-exempt 写入诊断包的项目概况，只给技术支持看
             return Err("项目编号与目录不符".into());
         }
         let version = value
             .get("version")
             .and_then(Value::as_u64)
+            // i18n-exempt 写入诊断包的项目概况，只给技术支持看
             .ok_or("缺少格式版本")?;
         let portable = dir
             .join("portable")
             .symlink_metadata()
             .is_ok_and(|m| m.is_dir());
         if !portable {
+            // i18n-exempt 写入诊断包的项目概况，只给技术支持看
             return Err("项目资源目录不可用".into());
         }
         Ok(version)
@@ -419,6 +432,7 @@ fn add_logs<W: Write + Seek>(bundle: &mut Bundle<W>, dir: &Path, budget: u64) ->
                 bundle
                     .manifest
                     .notes
+                    // i18n-exempt 诊断包清单中的说明，只给技术支持看
                     .push(format!("无法读取日志 {}：{e}", file.name));
                 continue;
             }
@@ -435,6 +449,7 @@ fn add_logs<W: Write + Seek>(bundle: &mut Bundle<W>, dir: &Path, budget: u64) ->
             let mut partial = Vec::new();
             let skipped = reader.read_until(b'\n', &mut partial)? as u64;
             let header = format!(
+                // i18n-exempt 写入诊断包日志文件的截断说明
                 "（此文件超出诊断包的日志总量上限，仅保留末尾 {} 字节）\n",
                 remaining - skipped
             );
@@ -447,8 +462,10 @@ fn add_logs<W: Write + Seek>(bundle: &mut Bundle<W>, dir: &Path, budget: u64) ->
             path,
             bytes: written,
             description: if file.name == logging::CURRENT {
+                // i18n-exempt 诊断包清单中的说明，只给技术支持看
                 "当前写入的运行日志".into()
             } else {
+                // i18n-exempt 诊断包清单中的说明，只给技术支持看
                 "保留期内的日志归档".into()
             },
             truncated_from,
@@ -464,6 +481,7 @@ fn add_modules<W: Write + Seek>(bundle: &mut Bundle<W>, modules: &[Registered]) 
             used: 0,
         };
         let result = panic::catch_unwind(AssertUnwindSafe(|| (module.collect)(&mut files)))
+            // i18n-exempt 诊断包清单中的模块收集结果，只给技术支持看
             .unwrap_or_else(|_| Err("收集时发生内部错误，详情见日志".into()));
         let outcome = match result {
             Ok(()) => {
@@ -471,7 +489,7 @@ fn add_modules<W: Write + Seek>(bundle: &mut Bundle<W>, modules: &[Registered]) 
                     bundle.add(
                         &format!("modules/{}/{name}", module.name),
                         contents,
-                        format!("业务模块 {} 提供的诊断信息", module.name),
+                        module_contents(module.name).to_string(),
                     )?;
                 }
                 ModuleOutcome {
@@ -511,7 +529,7 @@ fn write_bundle<W: Write + Seek>(
             omitted_logs: Vec::new(),
             modules: Vec::new(),
             notes: Vec::new(),
-            excluded: EXCLUDED,
+            excluded: excluded().iter().map(Text::to_string).collect(),
         },
     };
     bundle.add_json("app.json", &sources.app, described("app.json"))?;
@@ -549,10 +567,10 @@ fn export(
 ) -> io::Result<()> {
     let parent = target
         .parent()
-        .ok_or_else(|| io::Error::other("缺少目标路径"))?
+        .ok_or_else(|| io::Error::other(text!("diagnostics.export.noFolder")))?
         .canonicalize()?;
     if parent.starts_with(sources.data_dir.canonicalize()?) {
-        return Err(io::Error::other("请将诊断包保存在应用数据目录之外"));
+        return Err(io::Error::other(text!("diagnostics.export.insideDataDir")));
     }
     atomic_file(target, |file| {
         write_bundle(sources, modules, file, log_budget)
@@ -686,10 +704,10 @@ pub async fn diagnostics_export(
     app: AppHandle,
     window: WebviewWindow,
     state: State<'_, Diagnostics>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, Text> {
     let selected = rfd::AsyncFileDialog::new()
         .set_parent(&window)
-        .add_filter("诊断包", &["zip"])
+        .add_filter(text!("diagnostics.export.filter").localized(), &["zip"])
         .set_file_name(format!(
             "diagnostics-{}.zip",
             chrono::Local::now().format("%Y%m%d-%H%M%S")
@@ -707,7 +725,7 @@ pub async fn diagnostics_export(
         export(&snapshot.sources(), &modules, &target, LOG_BUDGET).map(|_| target)
     })
     .await
-    .map_err(|e| format!("诊断包导出任务失败：{e}"))?;
+    .map_err(|e| text!("diagnostics.export.aborted", error = e.to_string()))?;
     match result {
         Ok(target) => {
             tracing::info!(path = %target.display(), "诊断包已导出");
@@ -715,7 +733,7 @@ pub async fn diagnostics_export(
         }
         Err(error) => {
             tracing::warn!(%error, "诊断包导出失败");
-            Err(format!("诊断包导出失败：{error}"))
+            Err(text!("diagnostics.export.failed", error = &error))
         }
     }
 }

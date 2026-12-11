@@ -12,7 +12,7 @@
 
 ## 项目包文件关联
 
-项目包的扩展名和资源管理器中显示的类型名只在 [tauri.conf.json](../src-tauri/tauri.conf.json) 的 `bundle.fileAssociations` 第一项配置：`ext` 的第一个扩展名、`name`（注册表中的 ProgID）与 `description`。应用启动时从编译时内嵌的 `tauri.conf.json` 读取这一项（Tauri 生成的运行时配置不含 `fileAssociations`，平台专用的配置文件也不参与合并），导入和导出对话框的筛选器、导出时的默认文件名、启动参数的筛选都使用它；缺少这一项时应用无法启动。派生产品由[初始化脚本](initialization.md)的 `--project-extension` 改成自己的扩展名，ProgID 随之改为 `<应用标识>.project`，类型名改为“<产品名> 项目包”。包内格式标识 `ly-desktop-project` 与扩展名无关，保持不变。
+项目包的扩展名和资源管理器中显示的类型名只在 [tauri.conf.json](../src-tauri/tauri.conf.json) 的 `bundle.fileAssociations` 第一项配置：`ext` 的第一个扩展名、`name`（注册表中的 ProgID）与 `description`。应用启动时从编译时内嵌的 `tauri.conf.json` 读取这一项（Tauri 生成的运行时配置不含 `fileAssociations`，平台专用的配置文件也不参与合并），导出时的默认文件名、导入导出对话框筛选的扩展名、启动参数的筛选都使用它；`description` 只是安装时写入注册表的类型名，对话框筛选器的名称按界面语言取消息表的 `projects.launch.description`（“<产品名> 项目包”）；缺少这一项时应用无法启动。派生产品由[初始化脚本](initialization.md)的 `--project-extension` 改成自己的扩展名，ProgID 随之改为 `<应用标识>.project`，类型名改为“<产品名> 项目包”。包内格式标识 `ly-desktop-project` 与扩展名无关，保持不变。
 
 安装包（Tauri CLI 2.13.0 的 NSIS 模板）在当前用户的 `Software\Classes` 下注册该扩展名：`.<扩展名>` 指向 ProgID，ProgID 的打开命令为 `"<安装目录>\<程序>.exe" "%1"`，图标取程序图标，原有关联保存在 `<ProgID>_backup` 值中。卸载时删除 ProgID 键并把扩展名的默认值恢复为安装前的值，`.<扩展名>` 键与备份值会保留，不影响其他程序。安装程序不通知资源管理器刷新关联，已打开的资源管理器窗口可能要刷新后才显示新图标。
 
@@ -64,11 +64,11 @@ pub fn example_note_write(
     projects: State<'_, Projects>,
     project_id: String,
     text: String,
-) -> Result<Note, String> {
+) -> Result<Note, Text> {
     projects
         .context(&project_id)
         .and_then(|project| save(&project, &text))
-        .map_err(|err| err.to_string())
+        .map_err(Text::from)
 }
 ```
 

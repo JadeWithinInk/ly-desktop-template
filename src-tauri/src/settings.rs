@@ -1,3 +1,4 @@
+use crate::i18n::{self, Text, text};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use std::{
@@ -21,14 +22,21 @@ const MIGRATIONS: &[Migration] = &[add_module_area];
 fn add_module_area(mut document: Value) -> Result<Value, String> {
     document
         .as_object_mut()
-        .ok_or("设置内容应为对象")?
+        .ok_or_else(|| text!("settings.notObject").localized())?
         .insert("modules".into(), Value::Object(Map::new()));
     Ok(document)
 }
 
-pub(crate) fn migrate(mut value: Value, from: u32, chain: &[Migration]) -> Result<Value, String> {
+pub(crate) fn migrate(mut value: Value, from: u32, chain: &[Migration]) -> Result<Value, Text> {
     for (version, step) in (from..).zip(&chain[from as usize - 1..]) {
-        value = step(value).map_err(|e| format!("v{version} → v{} 迁移失败：{e}", version + 1))?;
+        value = step(value).map_err(|reason| {
+            text!(
+                "settings.migrationFailed",
+                from = version,
+                to = version + 1,
+                reason = reason
+            )
+        })?;
     }
     Ok(value)
 }
@@ -62,6 +70,8 @@ pub struct Settings {
     pub launch_at_login: bool,
     pub start_hidden: bool,
     pub tray_hint_shown: bool,
+    /// 界面语言：`system` 或已注册的语言标识。
+    pub language: String,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -75,6 +85,7 @@ impl Default for Settings {
             launch_at_login: false,
             start_hidden: false,
             tray_hint_shown: false,
+            language: crate::i18n::SYSTEM.into(),
         }
     }
 }
@@ -83,7 +94,7 @@ pub trait ModuleSettings: Serialize + DeserializeOwned + Default {
     const NAME: &'static str;
     const MIGRATIONS: &'static [Migration] = &[];
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), Text> {
         Ok(())
     }
 }
@@ -106,11 +117,15 @@ struct Entry {
 
 enum Fault {
     Newer(u32),
-    Broken(String),
+    Broken(Text),
 }
 
-fn broken(reason: impl ToString) -> Fault {
-    Fault::Broken(reason.to_string())
+fn broken(reason: impl Into<Text>) -> Fault {
+    Fault::Broken(reason.into())
+}
+
+fn plain(error: impl ToString) -> Text {
+    Text::Raw(error.to_string())
 }
 
 fn valid_name(name: &str) -> bool {
@@ -120,20 +135,23 @@ fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-fn newer_message(version: u32) -> String {
-    format!("此模块的设置来自更高版本（{version}），当前显示默认值，且不能在本版本修改。")
+fn newer_message(version: u32) -> Text {
+    text!("settings.moduleNewer", version = version)
 }
 
-fn damaged_message(kept: &str) -> String {
-    format!("此模块的设置无法读取，已恢复默认值。原设置文件保留为 {kept}")
+fn damaged_message(kept: &str) -> Text {
+    text!("settings.moduleDamaged", file = kept)
 }
 
-const FROZEN: &str = "此模块的设置来自更高版本，不能在本版本修改";
+fn frozen() -> Text {
+    text!("settings.moduleFrozen")
+}
 
-fn check<T: ModuleSettings>(data: Value) -> Result<Value, String> {
-    let typed: T = serde_json::from_value(data).map_err(|e| format!("设置内容无效：{e}"))?;
+fn check<T: ModuleSettings>(data: Value) -> Result<Value, Text> {
+    let typed: T = serde_json::from_value(data)
+        .map_err(|e| text!("settings.contentInvalid", error = e.to_string()))?;
     typed.validate()?;
-    serde_json::to_value(typed).map_err(|e| e.to_string())
+    serde_json::to_value(typed).map_err(plain)
 }
 
 fn default_value<T: ModuleSettings>() -> Value {
@@ -143,7 +161,7 @@ fn default_value<T: ModuleSettings>() -> Value {
 struct Registered {
     name: &'static str,
     migrations: &'static [Migration],
-    check: fn(Value) -> Result<Value, String>,
+    check: fn(Value) -> Result<Value, Text>,
     default: fn() -> Value,
 }
 
@@ -166,9 +184,9 @@ impl Registered {
     }
 
     fn load(&self, raw: &Value) -> Result<Option<Value>, Fault> {
-        let entry = Entry::deserialize(raw).map_err(broken)?;
+        let entry = Entry::deserialize(raw).map_err(|e| broken(plain(e)))?;
         if entry.version == 0 {
-            return Err(broken("版本字段无效"));
+            return Err(broken(text!("settings.versionInvalid")));
         }
         if entry.version > self.version() {
             return Err(Fault::Newer(entry.version));
@@ -198,7 +216,7 @@ impl Registered {
 #[derive(Default)]
 struct Loaded {
     migrated: bool,
-    damaged: Vec<(&'static str, String)>,
+    damaged: Vec<(&'static str, Text)>,
     newer: Vec<(&'static str, u32)>,
 }
 
@@ -231,7 +249,7 @@ fn load_area<'a>(
 }
 
 struct Issue {
-    message: String,
+    message: Text,
     frozen: bool,
 }
 
@@ -243,14 +261,14 @@ struct State {
 #[derive(Debug, Serialize)]
 pub struct ModuleView {
     value: Value,
-    problem: Option<String>,
+    problem: Option<Text>,
 }
 
 #[derive(Serialize)]
 pub struct SettingsView {
     #[serde(flatten)]
     settings: Settings,
-    problem: Option<String>,
+    problem: Option<Text>,
 }
 
 pub struct Registry {
@@ -268,10 +286,10 @@ impl Default for Registry {
     }
 }
 
-fn check_names(modules: &[Registered]) -> Result<(), String> {
+fn check_names(modules: &[Registered]) -> Result<(), Text> {
     for (index, module) in modules.iter().enumerate() {
         if !valid_name(module.name) || modules[..index].iter().any(|m| m.name == module.name) {
-            return Err(format!("设置模块名无效或重复：{}", module.name));
+            return Err(text!("settings.moduleNameConflict", name = module.name));
         }
     }
     Ok(())
@@ -288,7 +306,7 @@ impl Registry {
         self
     }
 
-    pub fn open(self, root: &Path) -> Result<Preferences, String> {
+    pub fn open(self, root: &Path) -> Result<Preferences, Text> {
         check_names(&self.modules)?;
         check_names(&self.project_modules)?;
         let path = root.join("settings.json");
@@ -307,13 +325,13 @@ impl Registry {
                     self.load_modules(root, &path, &mut state, migrated)?;
                 }
                 Err(Fault::Newer(version)) => {
-                    return Err(format!("设置版本 {version} 高于本应用支持的版本"));
+                    return Err(text!("settings.newer", version = version));
                 }
                 Err(Fault::Broken(reason)) => {
                     let (backup, name) = sibling(root, "broken");
-                    fs::rename(&path, &backup).map_err(|e| e.to_string())?;
+                    fs::rename(&path, &backup)?;
                     tracing::warn!(file=%backup.display(), %reason, "设置文件已备份，已恢复默认值");
-                    let message = format!("设置文件无法读取，已恢复默认值。原文件保留为 {name}");
+                    let message = text!("settings.fileDamaged", file = name);
                     for module in &self.modules {
                         state.issues.insert(
                             module.name,
@@ -327,7 +345,7 @@ impl Registry {
                 }
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(e.into()),
         }
         Ok(Preferences {
             path,
@@ -344,7 +362,7 @@ impl Registry {
         path: &Path,
         state: &mut State,
         migrated: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Text> {
         let loaded = load_area(&self.modules, &mut state.document.modules);
         for (module, version) in loaded.newer {
             state.issues.insert(
@@ -387,12 +405,12 @@ fn settle(
     document: &impl Serialize,
     migrated: bool,
     damaged: bool,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, Text> {
     if !migrated && !damaged {
         return Ok(None);
     }
     let (backup, name) = sibling(backups, if damaged { "broken" } else { "backup" });
-    fs::copy(path, &backup).map_err(|e| format!("无法备份设置文件：{e}"))?;
+    fs::copy(path, &backup).map_err(|e| text!("settings.backupFailed", error = e))?;
     persist(path, temp, document)?;
     if migrated {
         tracing::info!(file=%backup.display(), "设置已迁移，原文件已备份");
@@ -401,7 +419,7 @@ fn settle(
 }
 
 fn read_versioned(bytes: &[u8], chain: &[Migration]) -> Result<(Value, bool), Fault> {
-    let value: Value = serde_json::from_slice(bytes).map_err(broken)?;
+    let value: Value = serde_json::from_slice(bytes).map_err(|e| broken(plain(e)))?;
     let current = chain.len() as u32 + 1;
     let found = match value.get("schema") {
         None => 1,
@@ -409,7 +427,7 @@ fn read_versioned(bytes: &[u8], chain: &[Migration]) -> Result<(Value, bool), Fa
             .as_u64()
             .and_then(|v| u32::try_from(v).ok())
             .filter(|v| *v > 0)
-            .ok_or_else(|| broken("版本字段无效"))?,
+            .ok_or_else(|| broken(text!("settings.versionInvalid")))?,
     };
     if found > current {
         return Err(Fault::Newer(found));
@@ -420,9 +438,9 @@ fn read_versioned(bytes: &[u8], chain: &[Migration]) -> Result<(Value, bool), Fa
 
 fn read_document(bytes: &[u8], chain: &[Migration]) -> Result<(Document, bool), Fault> {
     let (value, migrated) = read_versioned(bytes, chain)?;
-    let mut document: Document = serde_json::from_value(value).map_err(broken)?;
+    let mut document: Document = serde_json::from_value(value).map_err(|e| broken(plain(e)))?;
     if document.settings.mcp_port == 0 {
-        return Err(broken("MCP 端口无效"));
+        return Err(broken(text!("settings.mcpPortInvalid")));
     }
     document.schema = chain.len() as u32 + 1;
     Ok((document, migrated))
@@ -433,8 +451,8 @@ fn sibling(root: &Path, kind: &str) -> (PathBuf, String) {
     (root.join(&name), name)
 }
 
-fn persist(path: &Path, temp: &Path, document: &impl Serialize) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(document).map_err(|e| e.to_string())?;
+fn persist(path: &Path, temp: &Path, document: &impl Serialize) -> Result<(), Text> {
+    let bytes = serde_json::to_vec_pretty(document).map_err(plain)?;
     let written = fs::File::create(temp).and_then(|mut file| {
         file.write_all(&bytes)?;
         file.sync_all()
@@ -443,14 +461,14 @@ fn persist(path: &Path, temp: &Path, document: &impl Serialize) -> Result<(), St
     if result.is_err() {
         let _ = fs::remove_file(temp);
     }
-    result.map_err(|e| e.to_string())
+    Ok(result?)
 }
 
 pub struct Preferences {
     path: PathBuf,
     modules: Vec<Registered>,
     project_modules: Vec<Registered>,
-    problem: Option<String>,
+    problem: Option<Text>,
     current: Mutex<State>,
 }
 impl Preferences {
@@ -458,8 +476,10 @@ impl Preferences {
         self.current.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn write(&self) -> Result<MutexGuard<'_, State>, String> {
-        self.current.lock().map_err(|_| "设置锁不可用".into())
+    fn write(&self) -> Result<MutexGuard<'_, State>, Text> {
+        self.current
+            .lock()
+            .map_err(|_| text!("settings.lockUnavailable"))
     }
 
     fn view(&self, settings: Settings) -> SettingsView {
@@ -473,7 +493,7 @@ impl Preferences {
         self.read().document.settings.clone()
     }
 
-    pub fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
+    pub fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings, Text> {
         let mut guard = self.write()?;
         let mut next = guard.document.clone();
         change(&mut next.settings);
@@ -482,23 +502,23 @@ impl Preferences {
         Ok(guard.document.settings.clone())
     }
 
-    fn registered(&self, name: &str) -> Result<&Registered, String> {
+    fn registered(&self, name: &str) -> Result<&Registered, Text> {
         self.modules
             .iter()
             .find(|m| m.name == name)
-            .ok_or_else(|| format!("未注册的设置模块：{name}"))
+            .ok_or_else(|| text!("settings.moduleUnknown", name = name))
     }
 
-    fn project_registered(&self, name: &str) -> Result<&Registered, String> {
+    fn project_registered(&self, name: &str) -> Result<&Registered, Text> {
         self.project_modules
             .iter()
             .find(|m| m.name == name)
-            .ok_or_else(|| format!("未注册的项目设置模块：{name}"))
+            .ok_or_else(|| text!("settings.projectModuleUnknown", name = name))
     }
 
-    fn store(&self, module: &Registered, state: &mut State, value: Value) -> Result<Value, String> {
+    fn store(&self, module: &Registered, state: &mut State, value: Value) -> Result<Value, Text> {
         if state.issues.get(module.name).is_some_and(|i| i.frozen) {
-            return Err(FROZEN.into());
+            return Err(frozen());
         }
         let data = (module.check)(value)?;
         let mut next = state.document.clone();
@@ -509,11 +529,11 @@ impl Preferences {
         Ok(data)
     }
 
-    pub fn module_view(&self, name: &str) -> Result<ModuleView, String> {
+    pub fn module_view(&self, name: &str) -> Result<ModuleView, Text> {
         Ok(self.registered(name)?.view(&self.read()))
     }
 
-    pub fn set_module_value(&self, name: &str, value: Value) -> Result<ModuleView, String> {
+    pub fn set_module_value(&self, name: &str, value: Value) -> Result<ModuleView, Text> {
         let module = self.registered(name)?;
         let value = self.store(module, &mut *self.write()?, value)?;
         Ok(ModuleView {
@@ -532,16 +552,12 @@ impl Preferences {
             .unwrap_or_default()
     }
 
-    pub fn update_module<T: ModuleSettings>(
-        &self,
-        change: impl FnOnce(&mut T),
-    ) -> Result<T, String> {
+    pub fn update_module<T: ModuleSettings>(&self, change: impl FnOnce(&mut T)) -> Result<T, Text> {
         let module = self.registered(T::NAME)?;
         let mut guard = self.write()?;
-        let mut next: T =
-            serde_json::from_value(module.view(&guard).value).map_err(|e| e.to_string())?;
+        let mut next: T = serde_json::from_value(module.view(&guard).value).map_err(plain)?;
         change(&mut next);
-        let value = serde_json::to_value(&next).map_err(|e| e.to_string())?;
+        let value = serde_json::to_value(&next).map_err(plain)?;
         self.store(module, &mut guard, value)?;
         Ok(next)
     }
@@ -552,21 +568,35 @@ pub fn get_settings(state: tauri::State<Preferences>) -> SettingsView {
     state.view(state.get())
 }
 #[tauri::command]
-pub fn set_theme(theme: Theme, state: tauri::State<Preferences>) -> Result<SettingsView, String> {
+pub fn set_theme(theme: Theme, state: tauri::State<Preferences>) -> Result<SettingsView, Text> {
     Ok(state.view(state.update(|s| s.theme = theme)?))
 }
 #[tauri::command]
 pub fn set_update_channel(
     channel: UpdateChannel,
     state: tauri::State<Preferences>,
-) -> Result<SettingsView, String> {
+) -> Result<SettingsView, Text> {
     Ok(state.view(state.update(|s| s.update_channel = channel)?))
+}
+#[tauri::command]
+pub fn set_language(
+    app: tauri::AppHandle,
+    language: String,
+    state: tauri::State<Preferences>,
+) -> Result<SettingsView, Text> {
+    if !i18n::valid_preference(&language) {
+        return Err(text!("settings.languageInvalid", language = language));
+    }
+    let settings = state.update(|s| s.language = language)?;
+    i18n::set_preference(&settings.language);
+    crate::tray::localize(&app);
+    Ok(state.view(settings))
 }
 #[tauri::command]
 pub fn module_settings_get(
     module: String,
     state: tauri::State<Preferences>,
-) -> Result<ModuleView, String> {
+) -> Result<ModuleView, Text> {
     state.module_view(&module)
 }
 #[tauri::command]
@@ -574,6 +604,6 @@ pub fn module_settings_set(
     module: String,
     value: Value,
     state: tauri::State<Preferences>,
-) -> Result<ModuleView, String> {
+) -> Result<ModuleView, Text> {
     state.set_module_value(&module, value)
 }

@@ -39,6 +39,7 @@ pub(super) fn load(root: &Path, known: &[Project]) -> BTreeMap<String, u64> {
             .filter(|(id, _)| known.iter().any(|p| p.id == *id))
             .collect(),
         parsed => {
+            // i18n-exempt 仅写入日志
             let reason = parsed.map_or_else(|e| e.to_string(), |r| format!("版本 {}", r.version));
             let backup = unique_path(root, ".damaged-recent-");
             match fs::rename(&path, &backup) {

@@ -1,7 +1,9 @@
+use crate::i18n::{Text, text};
 use std::{
     any::Any,
     backtrace::Backtrace,
     borrow::Cow,
+    error::Error,
     panic::{self, PanicHookInfo, UnwindSafe},
     sync::{Mutex, Once},
     time::{Duration, Instant},
@@ -21,34 +23,51 @@ pub fn install_panic_hook() {
     });
 }
 
-fn payload_text(payload: &(dyn Any + Send)) -> String {
+fn payload_text(payload: &(dyn Any + Send)) -> Option<String> {
     payload
         .downcast_ref::<&str>()
         .map(|s| s.to_string())
         .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "（非文本的 panic 信息）".into())
+}
+
+static SETUP_ERROR: Mutex<Option<Text>> = Mutex::new(None);
+
+/// 记下初始化失败的原因。Tauri 把它转成字符串后 panic，记下的 Text 让启动失败对话框能按当前语言显示。
+pub fn remember_setup_error(error: Box<dyn Error>) -> Box<dyn Error> {
+    let text = error
+        .downcast_ref::<Text>()
+        .cloned()
+        .unwrap_or_else(|| Text::Raw(error.to_string()));
+    *SETUP_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
+    error
+}
+
+/// 启动过程中的错误：Rust 侧的 Text 保留键与参数，其他错误显示原文。
+pub fn error_text(error: Box<dyn Error>) -> Text {
+    match error.downcast::<Text>() {
+        Ok(text) => *text,
+        Err(error) => Text::Raw(error.to_string()),
+    }
 }
 
 fn record_panic(info: &PanicHookInfo) {
     let thread = std::thread::current();
-    let location = info
-        .location()
-        .map(ToString::to_string)
-        .unwrap_or_else(|| "未知位置".into());
+    let location = info.location().map(ToString::to_string);
     tracing::error!(
         target: "panic",
-        "程序崩溃（panic）：{}\n线程：{}（{:?}）\n位置：{location}\n回溯：\n{}",
-        payload_text(info.payload()),
+        "程序崩溃（panic）：{}\n线程：{}（{:?}）\n位置：{}\n回溯：\n{}",
+        payload_text(info.payload()).unwrap_or_else(|| "（非文本的 panic 信息）".into()),
         thread.name().unwrap_or("未命名"),
         thread.id(),
+        location.as_deref().unwrap_or("未知位置"),
         Backtrace::force_capture(),
     );
     crate::logging::flush();
 }
 
 pub struct Failure {
-    pub title: &'static str,
-    pub message: String,
+    pub title: Text,
+    pub message: Text,
 }
 
 pub fn hide_windows() {
@@ -72,27 +91,41 @@ pub fn hide_windows() {
     unsafe { EnumWindows(Some(hide), 0) };
 }
 
-pub fn guard(run: impl FnOnce() -> Result<(), String> + UnwindSafe) -> Result<(), Failure> {
+pub fn guard(run: impl FnOnce() -> Result<(), Text> + UnwindSafe) -> Result<(), Failure> {
     match panic::catch_unwind(run) {
         Ok(Ok(())) => Ok(()),
         Ok(Err(message)) => Err(Failure {
-            title: "无法启动应用",
+            title: text!("crash.startFailed"),
             message,
         }),
         Err(payload) => {
-            let text = payload_text(payload.as_ref());
-            Err(match text.strip_prefix(SETUP_FAILED) {
+            let detail = payload_text(payload.as_ref());
+            let setup = detail.as_deref().and_then(|t| t.strip_prefix(SETUP_FAILED));
+            Err(match setup {
                 Some(reason) => Failure {
-                    title: "无法启动应用",
-                    message: reason.strip_prefix(SETUP_HOOK).unwrap_or(reason).to_owned(),
+                    title: text!("crash.startFailed"),
+                    message: SETUP_ERROR
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take()
+                        .unwrap_or_else(|| {
+                            reason.strip_prefix(SETUP_HOOK).unwrap_or(reason).into()
+                        }),
                 },
-                None => Failure {
-                    title: "应用异常退出",
-                    message: match crate::logging::active_dir() {
-                        Some(dir) => format!("{text}\n\n详细信息已写入日志目录：{}", dir.display()),
-                        None => text,
-                    },
-                },
+                None => {
+                    let detail = detail.map_or_else(|| text!("crash.nonTextPanic"), Text::Raw);
+                    Failure {
+                        title: text!("crash.exited"),
+                        message: match crate::logging::active_dir() {
+                            Some(dir) => text!(
+                                "crash.exitedWithLog",
+                                detail = detail,
+                                dir = dir.display().to_string(),
+                            ),
+                            None => detail,
+                        },
+                    }
+                }
             })
         }
     }
@@ -143,6 +176,7 @@ impl Limiter {
     }
 }
 
+// i18n-exempt 截断说明只写入日志
 fn clip(text: &str, max: usize) -> Cow<'_, str> {
     if text.len() <= max {
         return Cow::Borrowed(text);
@@ -158,6 +192,7 @@ fn clip(text: &str, max: usize) -> Cow<'_, str> {
     ))
 }
 
+// i18n-exempt 前端错误类型只写入日志
 fn kind_label(kind: &str) -> &'static str {
     match kind {
         "render" => "渲染错误",
@@ -325,18 +360,19 @@ mod tests {
             tauri::Error::Setup(Box::<dyn std::error::Error>::from("无法独占数据目录").into());
         let text = format!("{SETUP_FAILED}{setup}");
         let failure = guard(move || panic!("{text}")).err().unwrap();
-        assert_eq!(failure.title, "无法启动应用");
-        assert_eq!(failure.message, "无法独占数据目录");
+        assert_eq!(failure.title, text!("crash.startFailed"));
+        assert_eq!(failure.message.to_string(), "无法独占数据目录");
         let failure = guard(|| panic!("{SETUP_FAILED}其他原因")).err().unwrap();
-        assert_eq!(failure.message, "其他原因");
+        assert_eq!(failure.message.to_string(), "其他原因");
         let failure = guard(|| Err("配置无效".into())).err().unwrap();
         assert_eq!(
-            (failure.title, failure.message.as_str()),
-            ("无法启动应用", "配置无效")
+            (failure.title, failure.message.to_string()),
+            (text!("crash.startFailed"), "配置无效".into())
         );
         let failure = guard(|| panic!("运行中出错")).err().unwrap();
-        assert_eq!(failure.title, "应用异常退出");
-        assert!(failure.message.starts_with("运行中出错"));
+        assert_eq!(failure.title, text!("crash.exited"));
+        assert!(failure.message.to_string().starts_with("运行中出错"));
+        assert!(failure.message.render("en-US").starts_with("运行中出错"));
         assert!(guard(|| Ok(())).is_ok());
     }
 

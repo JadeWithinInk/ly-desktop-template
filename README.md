@@ -53,7 +53,7 @@ Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust
 - [初始化名称、应用标识与图标](docs/initialization.md)，并替换许可证与更新日志。
 - [产品入口](docs/product.md)。产品代码与全部注册集中在 `src-tauri/src/product/` 与 `src/product/`：Rust 的设置、项目数据、诊断模块、命令和 MCP 工具在 [product/mod.rs](src-tauri/src/product/mod.rs) 登记，前端的页面、设置卡片、命令表和文案在 `src/product/` 登记，框架文件不用改。
 - [跟进模板更新](docs/template-sync.md)。`pnpm sync-template` 在独立分支上合并模板新版本，首次接入自动识别派生基点，产品身份文件自动回正、已删除的示例保持删除、产品改过的产品区文件保留产品版本。
-- [界面文案与多语言](docs/i18n.md)。前端文案集中在消息表，按类型化的键取词，日期与数字按当前语言格式化；业务模块登记自己的文案，`pnpm check:i18n` 拦截消息表之外新出现的中文字面量。模板只注册简体中文。
+- [界面文案与多语言](docs/i18n.md)。前端文案集中在消息表，按类型化的键取词，日期与数字按当前语言格式化；业务模块登记自己的文案，`pnpm check:i18n` 拦截消息表之外新出现的中文字面量。模板注册简体中文和英文，设置页可切换（跟随系统、简体中文、English）；Rust 产出的错误与任务文案同样写在消息表中，前端按当前语言显示。
 - [前后端命令](docs/commands.md)。新增 Rust 命令后在产品入口和产品命令表登记，前端调用的命令名、参数与返回类型由 `pnpm typecheck` 和 `pnpm check:commands` 校验。
 - [应用设置与迁移](docs/settings.md)。业务模块注册自己的类型化设置：应用级设置保存在本机，项目级设置保存在项目内并随项目复制、导出和导入；旧版本逐级迁移，损坏时只恢复受影响的模块并保留备份。
 - [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目上下文读写随项目迁移的资源和仅限本机的数据，写法见 [example_note.rs](src-tauri/src/product/example_note.rs)。

@@ -18,7 +18,7 @@ import { PackageImports } from "./PackageImports";
 import { CrashPrompt } from "../pages/DiagnosticsUpload";
 import { RecoveryNotice } from "./recovery";
 import { desktop } from "../desktop";
-import { I18nProvider, useI18n } from "../i18n";
+import { I18nProvider, rememberedLanguage, useI18n } from "../i18n";
 import { Sidebar } from "../layout/Sidebar";
 import { Frame } from "../layout/Frame";
 import { ErrorBoundary } from "../layout/ErrorBoundary";
@@ -69,7 +69,7 @@ function Home() {
 }
 function Messages() {
   const { license, update, settings } = useApp();
-  const { t } = useI18n();
+  const { t, text } = useI18n();
   const { pathname } = useLocation();
   const [dismissedUpdate, dismiss] = useState<string>();
   const state = license.value?.state;
@@ -104,7 +104,7 @@ function Messages() {
               <ActionLink to="/license">{t("shell.viewLicense")}</ActionLink>
             }
           >
-            {license.value?.message}
+            {license.value && text(license.value.message)}
           </Alert>
         )}
       {update.value?.status === "available" &&
@@ -167,9 +167,10 @@ function Router() {
   return <RouterProvider router={router} />;
 }
 export default function App() {
+  const [language, setLanguage] = useState(rememberedLanguage);
   return (
-    <I18nProvider>
-      <AppProvider>
+    <I18nProvider locale={language === "system" ? undefined : language}>
+      <AppProvider onLanguage={setLanguage}>
         <TasksProvider>
           <ShortcutsProvider>
             <UnsavedProvider>

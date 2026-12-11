@@ -139,7 +139,7 @@ test("系统中已禁用自启动 → 提示以实际状态为准，修改设置
 test("写入自启动失败 → 显示原因，开关保持原状态", async () => {
   backend(off, {
     tray_autostart_set: () => {
-      throw new Error("无法修改开机自启动：拒绝访问。");
+      throw { key: "tray.setFailed", params: { error: "拒绝访问。" } };
     },
   });
   const user = userEvent.setup();
@@ -176,4 +176,40 @@ test("产品未开启托盘与自启动时不显示这张卡片", async () => {
   ).toBeVisible();
   await screen.findByText("本机 MCP");
   expect(screen.queryByText("后台运行与开机启动")).toBeNull();
+});
+
+test("英文界面 → 卡片、对账提示与 Rust 返回的错误都按英文显示", async () => {
+  backend(
+    { ...off, notice: "removedElsewhere" },
+    {
+      get_settings: () => ({
+        theme: "system",
+        language: "en-US",
+        updateChannel: "stable",
+      }),
+      tray_autostart_set: () => {
+        throw { key: "tray.setFailed", params: { error: "Access is denied." } };
+      },
+    },
+  );
+  const user = userEvent.setup();
+  render(<App />);
+  expect(
+    await screen.findByText("Background and startup", {}, { timeout: 3000 }),
+  ).toBeVisible();
+  expect(
+    screen.getByText("The startup entry was removed outside the app.", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("checkbox", {
+      name: "Start automatically when I sign in to Windows",
+    }),
+  );
+  expect(
+    await screen.findByText(
+      "Couldn’t change start at sign-in: Access is denied.",
+    ),
+  ).toBeVisible();
 });

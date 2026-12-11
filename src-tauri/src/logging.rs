@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime};
 use flexi_logger::{
     Age, Cleanup, Criterion, FileSpec, Naming,
@@ -69,7 +70,7 @@ pub fn initialize(
     days: u16,
 ) -> Result<impl Send + Sync + 'static, Box<dyn std::error::Error>> {
     if !(1..=365).contains(&days) {
-        return Err("日志保留天数应为 1 至 365".into());
+        return Err(text!("logging.retentionRange", min = 1, max = 365).into());
     }
     let spec = FileSpec::default()
         .directory(&dir)
@@ -110,11 +111,17 @@ pub fn initialize(
 }
 
 #[tauri::command]
-pub fn open_current_log(app: tauri::AppHandle) -> Result<(), String> {
+pub fn open_current_log(app: tauri::AppHandle) -> Result<(), Text> {
     let file = app.state::<crate::AppInfo>().log_dir.join(CURRENT);
     app.opener()
         .open_path(file.to_string_lossy(), None::<&str>)
-        .map_err(|e| format!("无法打开 {}：{e}", file.display()))
+        .map_err(|e| {
+            text!(
+                "logging.openFailed",
+                path = file.display().to_string(),
+                error = e.to_string()
+            )
+        })
 }
 
 #[cfg(test)]

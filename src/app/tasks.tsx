@@ -24,13 +24,13 @@ function useTaskState() {
   const latest = useRef<Tasks | null>(null);
   const announced = useRef<Set<number> | null>(null);
   const { show } = useSnackbar();
-  const { t } = useI18n();
+  const i18n = useI18n();
   const notify = useRef(show);
-  const text = useRef(t);
+  const words = useRef(i18n);
   useEffect(() => {
     notify.current = show;
-    text.current = t;
-  }, [show, t]);
+    words.current = i18n;
+  }, [show, i18n]);
   const accept = useCallback((next: Tasks) => {
     if (latest.current && next.revision < latest.current.revision) return;
     latest.current = next;
@@ -44,21 +44,25 @@ function useTaskState() {
     for (const task of ended) {
       if (seen.has(task.id)) continue;
       seen.add(task.id);
-      const t = text.current;
+      const { t, text } = words.current;
+      const title = text(task.title);
       if (task.status === "succeeded")
         notify.current({
           tone: "ok",
           text: t("tasks.doneNotice", {
-            title: task.title,
-            message: task.message || t("tasks.succeeded"),
+            title,
+            message:
+              (task.message && text(task.message)) || t("tasks.succeeded"),
           }),
         });
       else if (task.status === "failed")
         notify.current({
           tone: "ng",
           text: t("tasks.failedNotice", {
-            title: task.title,
-            reason: task.message ?? t("tasks.unknownReason"),
+            title,
+            reason: task.message
+              ? text(task.message)
+              : t("tasks.unknownReason"),
           }),
         });
     }

@@ -9,7 +9,7 @@
 ```rust
 #[rmcp::tool_router(router = application_routes)]
 impl AppTools {
-    #[rmcp::tool(description = "读取本产品版本")]
+    #[rmcp::tool(description = "Read the product version")]
     fn product_version(&self) -> String {
         env!("CARGO_PKG_VERSION").into()
     }
@@ -23,12 +23,14 @@ pub fn mcp_tools() -> ToolRouter<AppTools> {
 工具通过 `self.current_project()` 读取当前项目的编号和名称，未选择项目时为空：
 
 ```rust
-#[rmcp::tool(description = "读取当前项目名称")]
+#[rmcp::tool(description = "Read the current project name")]
 fn current_project_name(&self) -> String {
     self.current_project()
-        .map_or("尚未打开项目".into(), |project| project.name)
+        .map_or("No project is open".into(), |project| project.name)
 }
 ```
+
+工具描述与返回值给 MCP 客户端读取，不显示在界面上，不走消息表；建议写英文。若用中文，`pnpm check:i18n` 会要求在该行或上一行标注 `// i18n-exempt 理由`。
 
 每次调用得到的是调用时刻的当前项目。耗时的工具应在开始时取得项目编号并在后续读写中沿用，用户中途切换项目不改变该次操作的数据归属。变化通知的订阅方式见[项目文件与迁移](projects.md)。
 

@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { Commands } from "./commands";
+import { currentI18n, type Text } from "./i18n";
 import type {
   ProductModuleSettings,
   ProductProjectSettings,
@@ -24,14 +25,15 @@ export type CommandWith<Shape> = {
 export const desktop = isTauri();
 export const call = <K extends Command>(command: K, ...args: CommandArgs<K>) =>
   invoke<CommandResult<K>>(command, ...args);
-export const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+/** 错误的显示文本：Rust 命令返回的文案按当前语言取词。 */
+export const errorText = (error: unknown) => currentI18n().error(error);
+export type { Text };
 
 export type Theme = "system" | "light" | "dark";
 export type Project = { id: string; name: string; description: string };
 export type DataProblem =
   | { kind: "newer"; version: number; supported: number }
-  | { kind: "damaged" | "failed"; reason: string };
+  | { kind: "damaged" | "failed"; reason: Text };
 export type UnavailableProject = {
   id: string;
   name: string | null;
@@ -49,7 +51,7 @@ export const projectsChanged = "projects:changed";
 export const projectsImported = "projects:imported";
 export type PackageImport =
   | { status: "imported"; file: string; project: Project }
-  | { status: "failed"; file: string; error: string };
+  | { status: "failed"; file: string; error: Text };
 export type AppInfo = {
   name: string;
   version: string;
@@ -65,14 +67,14 @@ export type PreviousRun = {
 };
 export type UploadStatus = {
   configured: boolean;
-  problem: string | null;
+  problem: Text | null;
   destination: string | null;
   maxBytes: number;
   autoSend: boolean;
   sending: boolean;
   pendingCrash: PreviousRun | null;
-  contents: { path: string; description: string }[];
-  excluded: string[];
+  contents: { path: string; description: Text }[];
+  excluded: Text[];
   descriptionLimit: number;
   contactLimit: number;
 };
@@ -105,7 +107,7 @@ export type UpdateProgress = { revision: number } & (
       total: number | null;
     }
   | { phase: "installing"; version: string }
-  | { phase: "failed"; version: string; error: string }
+  | { phase: "failed"; version: string; error: Text }
 );
 export type License = {
   state:
@@ -116,7 +118,7 @@ export type License = {
     | "expired"
     | "invalid"
     | "recovery";
-  message: string;
+  message: Text;
   configured: boolean;
   expiresAt: string | null;
   warningAt: string | null;
@@ -125,9 +127,10 @@ export type License = {
 export type Settings = {
   theme: Theme;
   updateChannel?: UpdateChannel;
-  problem?: string | null;
+  language?: string;
+  problem?: Text | null;
 };
-export type ModuleSettings<T> = { value: T; problem: string | null };
+export type ModuleSettings<T> = { value: T; problem: Text | null };
 export type ModuleSettingsTable = ProductModuleSettings;
 export type ModuleName = keyof ModuleSettingsTable;
 export const moduleSettings = <M extends ModuleName>(module: M) =>
@@ -161,14 +164,14 @@ export const saveProjectSettings = <M extends ProjectModuleName>(
 export type TaskStatus = "running" | "succeeded" | "failed" | "cancelled";
 export type Task = {
   id: number;
-  title: string;
+  title: Text;
   module: string;
   projectId: string | null;
   projectName: string | null;
   status: TaskStatus;
   progress: number | null;
-  step: string;
-  message: string | null;
+  step: Text;
+  message: Text | null;
   cancelRequested: boolean;
   startedAt: string;
   finishedAt: string | null;
