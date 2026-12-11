@@ -6,7 +6,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use uuid::Uuid;
 
 #[cfg(test)]
@@ -15,6 +15,7 @@ mod tests;
 pub(super) const VERSION_FILE: &str = ".version.json";
 const VERSION_LIMIT: u64 = 4 * 1024;
 const STAGING_PREFIX: &str = ".migrating-";
+const JOURNAL: &str = ".migration-journal.json";
 
 pub type ProjectMigration = fn(&ModuleDirs) -> Result<(), String>;
 
@@ -180,6 +181,18 @@ pub(super) struct Module {
 }
 
 pub(super) fn prepare(modules: &[Module], project: &Path) -> Vec<ModuleProblem> {
+    if let Err(err) = recover(project) {
+        tracing::error!(project = %project.display(), %err, "中断的模块迁移无法自动恢复");
+        return modules
+            .iter()
+            .map(|module| ModuleProblem {
+                module: module.name.to_owned(),
+                problem: failed(format!(
+                    "上次迁移被中断且无法自动恢复，原数据在项目的 backups 目录中：{err}"
+                )),
+            })
+            .collect();
+    }
     if let Ok(entries) = fs::read_dir(project) {
         for entry in entries.flatten() {
             if entry
@@ -269,6 +282,112 @@ struct Move {
     existed: bool,
 }
 
+#[derive(Serialize, Deserialize)]
+struct Journal {
+    moves: Vec<JournalMove>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct JournalMove {
+    live: String,
+    staged: String,
+    kept: String,
+    existed: bool,
+}
+
+fn relative(project: &Path, path: &Path) -> io::Result<String> {
+    let rel = path
+        .strip_prefix(project)
+        .map_err(|_| invalid("迁移路径不在项目目录内"))?;
+    rel.components()
+        .map(|c| match c {
+            Component::Normal(part) => part
+                .to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| invalid("迁移路径无效")),
+            _ => Err(invalid("迁移路径无效")),
+        })
+        .collect::<io::Result<Vec<_>>>()
+        .map(|parts| parts.join("/"))
+}
+
+fn resolve(project: &Path, rel: &str) -> io::Result<PathBuf> {
+    let mut path = project.to_path_buf();
+    for part in rel.split('/') {
+        let mut parts = Path::new(part).components();
+        if !matches!(
+            (parts.next(), parts.next()),
+            (Some(Component::Normal(_)), None)
+        ) {
+            return Err(invalid("迁移日志中的路径无效"));
+        }
+        path.push(part);
+    }
+    Ok(path)
+}
+
+fn exists(path: &Path) -> io::Result<bool> {
+    match check_real(path) {
+        Ok(_) => Ok(true),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err),
+    }
+}
+
+fn write_journal(project: &Path, moves: &[Move]) -> io::Result<()> {
+    let journal = Journal {
+        moves: moves
+            .iter()
+            .map(|m| {
+                Ok(JournalMove {
+                    live: relative(project, &m.live)?,
+                    staged: relative(project, &m.staged)?,
+                    kept: relative(project, &m.kept)?,
+                    existed: m.existed,
+                })
+            })
+            .collect::<io::Result<_>>()?,
+    };
+    atomic_file(&project.join(JOURNAL), |file| {
+        Ok(serde_json::to_writer(file, &journal)?)
+    })
+}
+
+// 替换模块目录期间进程被终止时，按日志把每个模块目录推进到迁移后的状态；
+// 迁移结果已丢失的，放回备份中的原目录，下次打开时重新迁移。
+pub(super) fn recover(project: &Path) -> io::Result<()> {
+    let path = project.join(JOURNAL);
+    if !exists(&path)? {
+        return Ok(());
+    }
+    if check_real(&path)?.len() > VERSION_LIMIT * 16 {
+        return Err(invalid("迁移日志过大"));
+    }
+    let journal: Journal = serde_json::from_slice(&fs::read(&path)?)?;
+    for step in &journal.moves {
+        let live = resolve(project, &step.live)?;
+        let staged = resolve(project, &step.staged)?;
+        let kept = resolve(project, &step.kept)?;
+        if exists(&staged)? {
+            if step.existed && exists(&live)? && !exists(&kept)? {
+                fs::rename(&live, &kept)?;
+            }
+            if !exists(&live)? {
+                fs::rename(&staged, &live)?;
+            }
+        }
+        if !exists(&live)? && exists(&kept)? {
+            fs::rename(&kept, &live)?;
+        }
+        if !exists(&live)? && step.existed {
+            return Err(invalid(format!("模块目录无法恢复：{}", step.live)));
+        }
+    }
+    fs::remove_file(&path)?;
+    tracing::warn!(project = %project.display(), "已按迁移日志恢复中断的模块目录替换");
+    Ok(())
+}
+
 impl Move {
     fn apply(&self) -> io::Result<()> {
         if self.existed {
@@ -283,29 +402,44 @@ impl Move {
         Ok(())
     }
 
-    fn undo(&self) {
+    fn undo(&self) -> bool {
         if let Err(err) = fs::rename(&self.live, &self.staged) {
             tracing::error!(path = %self.live.display(), %err, "无法撤回已替换的模块目录");
-            return;
+            return false;
         }
-        if self.existed {
-            self.restore_original();
-        }
+        !self.existed || self.restore_original()
     }
 
-    fn restore_original(&self) {
-        if let Err(err) = fs::rename(&self.kept, &self.live) {
+    fn restore_original(&self) -> bool {
+        let result = fs::rename(&self.kept, &self.live);
+        if let Err(err) = &result {
             tracing::error!(path = %self.live.display(), backup = %self.kept.display(), %err, "无法放回原模块目录，原数据保留在备份中");
         }
+        result.is_ok()
     }
 }
 
-fn swap(moves: &[Move]) -> io::Result<()> {
+fn swap(project: &Path, moves: &[Move]) -> io::Result<()> {
+    write_journal(project, moves)?;
     for (index, step) in moves.iter().enumerate() {
         if let Err(err) = step.apply() {
-            moves[..index].iter().rev().for_each(Move::undo);
+            let undone = moves[..index]
+                .iter()
+                .rev()
+                .filter(|step| !step.undo())
+                .count()
+                == 0;
+            let restored = moves
+                .iter()
+                .all(|m| exists(&m.live).is_ok_and(|live| live == m.existed));
+            if undone && restored {
+                let _ = fs::remove_file(project.join(JOURNAL));
+            }
             return Err(err);
         }
+    }
+    if let Err(err) = fs::remove_file(project.join(JOURNAL)) {
+        tracing::warn!(project = %project.display(), %err, "迁移日志删除失败，下次打开时按日志核对");
     }
     Ok(())
 }
@@ -408,7 +542,7 @@ impl Module {
                 existed: has_local,
             });
         }
-        if let Err(err) = swap(&moves) {
+        if let Err(err) = swap(project, &moves) {
             let _ = fs::remove_dir(&backup);
             return Err(failed(format!("替换模块目录失败：{err}")));
         }

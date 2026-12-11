@@ -613,3 +613,173 @@ fn module_names_must_be_valid_and_unique() {
             .is_err()
     );
 }
+
+fn journal(dir: &Path, moves: &[(&str, &str, &str, bool)]) {
+    let moves: Vec<_> = moves
+        .iter()
+        .map(|(live, staged, kept, existed)| {
+            json!({ "live": live, "staged": staged, "kept": kept, "existed": existed })
+        })
+        .collect();
+    fs::write(dir.join(JOURNAL), json!({ "moves": moves }).to_string()).unwrap();
+}
+
+#[test]
+fn interrupted_swap_is_completed_from_the_journal_at_startup() {
+    let data = tempdir().unwrap();
+    let hub = Projects::open(data.path()).unwrap();
+    let id = create(&hub, "A");
+    let dir = hub.dir(&id).unwrap();
+    drop(hub);
+    fs::create_dir_all(dir.join("backups/notes-v1-x/portable")).unwrap();
+    fs::write(dir.join("backups/notes-v1-x/portable/a.txt"), "note").unwrap();
+    fs::create_dir_all(dir.join(".migrating-y/portable")).unwrap();
+    fs::write(dir.join(".migrating-y/portable/b.txt"), "NOTE").unwrap();
+    write_version(&dir.join(".migrating-y/portable"), 2).unwrap();
+    fs::create_dir_all(dir.join(".migrating-y/local")).unwrap();
+    fs::write(dir.join(".migrating-y/local/migrated"), "v2").unwrap();
+    fs::create_dir_all(dir.join("local/notes")).unwrap();
+    fs::write(dir.join("local/notes/cache"), "本机").unwrap();
+    journal(
+        &dir,
+        &[
+            (
+                "portable/notes",
+                ".migrating-y/portable",
+                "backups/notes-v1-x/portable",
+                true,
+            ),
+            (
+                "local/notes",
+                ".migrating-y/local",
+                "backups/notes-v1-x/local",
+                true,
+            ),
+        ],
+    );
+
+    let hub = Registry::default()
+        .module::<Notes>()
+        .open(data.path())
+        .unwrap();
+    assert!(!dir.join(JOURNAL).exists());
+    assert_eq!(
+        fs::read_to_string(dir.join("portable/notes/b.txt")).unwrap(),
+        "NOTE"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("backups/notes-v1-x/local/cache")).unwrap(),
+        "本机"
+    );
+    let context = hub.context(&id).unwrap();
+    assert_eq!(
+        version_file(&context.portable_dir("notes").unwrap())["version"],
+        2
+    );
+    assert!(
+        context
+            .local_dir("notes")
+            .unwrap()
+            .join("migrated")
+            .exists()
+    );
+    assert!(backups(&dir, ".migrating-").is_empty());
+    assert_eq!(backups(&dir.join("backups"), "notes-").len(), 1);
+    assert!(hub.snapshot().unwrap().problems.is_empty());
+}
+
+#[test]
+fn lost_staging_restores_the_original_and_migrates_again() {
+    let data = tempdir().unwrap();
+    let hub = Projects::open(data.path()).unwrap();
+    let id = create(&hub, "A");
+    let dir = hub.dir(&id).unwrap();
+    drop(hub);
+    fs::create_dir_all(dir.join("backups/notes-v1-x/portable")).unwrap();
+    fs::write(dir.join("backups/notes-v1-x/portable/a.txt"), "note").unwrap();
+    journal(
+        &dir,
+        &[(
+            "portable/notes",
+            ".migrating-y/portable",
+            "backups/notes-v1-x/portable",
+            true,
+        )],
+    );
+
+    let hub = Registry::default()
+        .module::<Notes>()
+        .open(data.path())
+        .unwrap();
+    let context = hub.context(&id).unwrap();
+    let portable = context.portable_dir("notes").unwrap();
+    assert_eq!(fs::read_to_string(portable.join("b.txt")).unwrap(), "NOTE");
+    assert_eq!(version_file(&portable)["version"], 2);
+    assert!(!dir.join(JOURNAL).exists());
+    let kept: Vec<_> = backups(&dir.join("backups"), "notes-v1-")
+        .into_iter()
+        .filter(|b| b.join("portable/a.txt").exists())
+        .collect();
+    assert_eq!(kept.len(), 1);
+}
+
+#[test]
+fn unrecoverable_swap_blocks_the_modules_and_keeps_the_journal() {
+    let data = tempdir().unwrap();
+    let hub = Projects::open(data.path()).unwrap();
+    let id = create(&hub, "A");
+    let dir = hub.dir(&id).unwrap();
+    drop(hub);
+    journal(
+        &dir,
+        &[(
+            "portable/notes",
+            ".migrating-y/portable",
+            "backups/notes-v1-x/portable",
+            true,
+        )],
+    );
+
+    let hub = Registry::default()
+        .module::<Notes>()
+        .open(data.path())
+        .unwrap();
+    hub.switch(&id).unwrap();
+    assert_eq!(
+        problems(&hub.snapshot().unwrap(), &id),
+        [("notes".to_owned(), "failed".to_owned())]
+    );
+    assert!(hub.context(&id).unwrap().portable_dir("notes").is_err());
+    assert!(dir.join(JOURNAL).exists());
+}
+
+#[test]
+fn journal_paths_outside_the_project_are_rejected() {
+    let data = tempdir().unwrap();
+    let dir = data.path().join("p");
+    fs::create_dir_all(&dir).unwrap();
+    for bad in ["../x", "a/../b", "C:/x", "", "a//b"] {
+        journal(&dir, &[(bad, "s", "k", true)]);
+        assert!(recover(&dir).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn unavailable_projects_can_be_deleted() {
+    let data = tempdir().unwrap();
+    let hub = Projects::open(data.path()).unwrap();
+    let id = create(&hub, "A");
+    let dir = hub.dir(&id).unwrap();
+    drop(hub);
+    let mut document: Value =
+        serde_json::from_slice(&fs::read(dir.join("project.json")).unwrap()).unwrap();
+    document["version"] = json!(99);
+    fs::write(dir.join("project.json"), document.to_string()).unwrap();
+
+    let hub = Projects::open(data.path()).unwrap();
+    assert_eq!(hub.snapshot().unwrap().unavailable.len(), 1);
+    let snapshot = hub.delete(&id).unwrap();
+    assert!(snapshot.unavailable.is_empty());
+    assert!(!dir.exists());
+    assert!(hub.delete(&id).is_err());
+}

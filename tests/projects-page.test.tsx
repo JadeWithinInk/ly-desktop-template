@@ -300,9 +300,20 @@ test("切换项目进行中 → 页面与侧栏的项目操作全部禁用，完
   expect(change).toHaveBeenCalledOnce();
 });
 
-test("项目列表 → 标出需要更高版本、已损坏的项目及迁移失败的模块，无法打开的项目不提供操作", async () => {
+test("项目列表 → 标出需要更高版本、已损坏的项目及迁移失败的模块，无法打开的项目只能删除", async () => {
+  const remove = vi.fn(() => ({
+    projects: [projectA, projectB],
+    unavailable: [
+      { id: "d", name: null, kind: "damaged", reason: "清单无法解析" },
+    ],
+    problems: {},
+    activeId: "a",
+    openedAt: {},
+    revision: 2,
+  }));
+  const user = userEvent.setup();
   backend(
-    {},
+    { projects_delete: remove },
     {
       projects: [projectA, projectB],
       unavailable: [
@@ -344,7 +355,24 @@ test("项目列表 → 标出需要更高版本、已损坏的项目及迁移失
   expect(main().getByText("无法打开的项目")).toBeVisible();
   expect(row("新版项目").getByText("需要更高版本")).toBeVisible();
   expect(row("新版项目").getByText(/格式版本 3，本应用支持 1/)).toBeVisible();
-  expect(row("新版项目").queryByRole("button")).toBeNull();
+  expect(
+    row("新版项目")
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label")),
+  ).toStrictEqual(["删除新版项目"]);
   expect(row("未命名项目").getByText("已损坏")).toBeVisible();
   expect(row("未命名项目").getByText(/清单无法解析/)).toBeVisible();
+
+  await user.click(
+    row("新版项目").getByRole("button", { name: "删除新版项目" }),
+  );
+  const dialog = await openDialog("删除项目");
+  expect(
+    dialog.getByText(/删除“新版项目”的全部文件？本应用无法打开此项目/),
+  ).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "确认删除" }));
+  expect(remove.mock.calls[0]).toStrictEqual([{ id: "n" }]);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(main().queryByText("新版项目")).toBeNull();
+  expect(row("未命名项目").getByText("已损坏")).toBeVisible();
 });

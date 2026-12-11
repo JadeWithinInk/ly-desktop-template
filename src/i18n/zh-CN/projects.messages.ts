@@ -37,7 +37,7 @@ export const projects = defineMessages({
       "模块 {module} 的数据迁移失败，原数据已保留，暂不可用：{reason}",
     unavailableTitle: "无法打开的项目",
     unavailableHint:
-      "以下项目的文件保持原样，本应用不会改写。升级应用或修复文件后重新启动即可打开。",
+      "以下项目的文件保持原样，本应用不会改写。升级应用或修复文件后重新启动即可打开；确定不再需要时可以删除。",
     unnamed: "未命名项目",
     needsNewer: "需要更高版本",
     migrationFailed: "迁移失败",
@@ -55,6 +55,8 @@ export const projects = defineMessages({
     cancel: "取消",
     confirmDelete: "确认删除",
     deletePrompt: "删除“{name}”及其本机数据？此操作无法撤销。",
+    deleteUnopenablePrompt:
+      "删除“{name}”的全部文件？本应用无法打开此项目，删除后升级应用也无法找回。此操作无法撤销。",
     name: "项目名称",
     description: "项目描述",
     copyName: "{name} 副本",

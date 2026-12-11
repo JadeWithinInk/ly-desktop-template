@@ -202,6 +202,9 @@ impl Projects {
                 continue;
             }
             let path = entry.path();
+            if let Err(err) = migration::recover(&path) {
+                tracing::error!(project = id, %err, "中断的模块迁移无法自动恢复");
+            }
             match read_metadata(&path, chain) {
                 Ok((project, _)) => projects.push(project),
                 Err(problem) => {
@@ -412,11 +415,11 @@ impl Projects {
     pub(crate) fn delete(&self, id: &str) -> io::Result<Snapshot> {
         let mut opened = self.opened()?;
         let mut state = self.state()?;
-        let idx = state
-            .projects
-            .iter()
-            .position(|p| p.id == id)
-            .ok_or_else(|| error("找不到项目"))?;
+        let listed = state.projects.iter().position(|p| p.id == id);
+        let unopenable = state.unavailable.iter().position(|p| p.id == id);
+        if listed.is_none() && unopenable.is_none() {
+            return Err(error("找不到项目"));
+        }
         let path = self.dir(id)?;
         check_real(&path)?;
         let trash = unique_path(&self.0.root, ".deleted-");
@@ -428,7 +431,12 @@ impl Projects {
             }
             state.active_id = None;
         }
-        state.projects.remove(idx);
+        if let Some(idx) = listed {
+            state.projects.remove(idx);
+        }
+        if let Some(idx) = unopenable {
+            state.unavailable.remove(idx);
+        }
         state.problems.remove(id);
         opened.remove(id);
         self.forget_opened(&mut state, id);

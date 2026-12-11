@@ -70,7 +70,15 @@ const unavailableText = (t: I18n["t"], project: UnavailableProject) =>
         project,
       );
 
-function UnavailableProjects({ list }: { list: UnavailableProject[] }) {
+function UnavailableProjects({
+  list,
+  busy,
+  remove,
+}: {
+  list: UnavailableProject[];
+  busy: boolean;
+  remove: (project: Project) => void;
+}) {
   const { t } = useI18n();
   return (
     <Card
@@ -106,6 +114,25 @@ function UnavailableProjects({ list }: { list: UnavailableProject[] }) {
               </>
             }
             leading={<FolderX className="qs-ic" />}
+            trailing={
+              <IconButton
+                size="sm"
+                title={t("projects.delete")}
+                aria-label={t("projects.deleteProject", {
+                  name: project.name ?? t("projects.unnamed"),
+                })}
+                disabled={busy}
+                onClick={() =>
+                  remove({
+                    id: project.id,
+                    name: project.name ?? t("projects.unnamed"),
+                    description: "",
+                  })
+                }
+              >
+                <Trash2 className="qs-ic" />
+              </IconButton>
+            }
           />
         ))}
       </List>
@@ -114,7 +141,12 @@ function UnavailableProjects({ list }: { list: UnavailableProject[] }) {
 }
 
 type Edit =
-  { kind: "create" } | { kind: "rename" | "copy" | "delete"; project: Project };
+  | { kind: "create" }
+  | {
+      kind: "rename" | "copy" | "delete";
+      project: Project;
+      unopenable?: boolean;
+    };
 
 function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
   const { changeProjects, projectBusy } = useApp();
@@ -204,7 +236,12 @@ function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
       <form id={formId} className="form-stack" onSubmit={submit}>
         {edit.kind === "delete" ? (
           <Text as="p">
-            {t("projectDialog.deletePrompt", { name: edit.project.name })}
+            {t(
+              edit.unopenable
+                ? "projectDialog.deleteUnopenablePrompt"
+                : "projectDialog.deletePrompt",
+              { name: edit.project.name },
+            )}
           </Text>
         ) : (
           <>
@@ -444,7 +481,13 @@ export function ProjectsPage() {
         )}
       </Card>
       {desktop && unavailable.length > 0 && (
-        <UnavailableProjects list={unavailable} />
+        <UnavailableProjects
+          list={unavailable}
+          busy={busy}
+          remove={(project) =>
+            setEdit({ kind: "delete", project, unopenable: true })
+          }
+        />
       )}
       {edit && <ProjectDialog edit={edit} close={() => setEdit(null)} />}
     </>
