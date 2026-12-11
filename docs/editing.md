@@ -66,6 +66,7 @@ useUnsavedChanges(`recipe:${projectId}`, draft.dirty, {
 2. 没有未保存修改时，Rust 直接放行关闭，不经过前端，前端是否正常都不影响关窗。
 3. 有未保存修改时，Rust 阻止关闭，向界面发送 `window:close-requested`（载荷 `{ request }`）。界面收到后立即调用 `window_close_ack` 应答，再弹出确认；用户选择后调用 `window_close_resolve { request, proceed }`。继续关闭时 Rust 放行下一次关闭请求并重新关闭窗口，[window_state.rs](../src-tauri/src/window_state.rs) 照常保存窗口位置，[tasks.rs](../src-tauri/src/tasks.rs) 的 `on_exit` 照常取消后台任务。
 4. 确认对话框打开期间再次关闭，窗口回到前台并保持对话框，不重复询问。
+5. 产品开启托盘、用户开启“关闭窗口时最小化到托盘”时，关闭只隐藏窗口，不询问也不丢弃未保存的修改；托盘“退出”按上述流程询问，见[托盘与开机自启动](tray-autostart.md#关闭窗口时最小化到托盘)。
 
 **兜底。** 前端卡死、白屏或脚本已崩溃时窗口必须仍能关闭：
 

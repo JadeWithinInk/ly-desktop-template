@@ -12,6 +12,7 @@ import type {
   Settings,
   Tasks,
   Theme,
+  TrayAutostart,
   Update,
   UpdateChannel,
   UploadStatus,
@@ -79,6 +80,15 @@ export type FrameworkCommands = {
   tasks_list: { result: Tasks };
   tasks_cancel: { args: { id: number }; result: Tasks };
   tasks_clear: { result: Tasks };
+  tray_autostart_status: { result: TrayAutostart };
+  tray_autostart_set: {
+    args: {
+      closeToTray: boolean;
+      launchAtLogin: boolean;
+      startHidden: boolean;
+    };
+    result: TrayAutostart;
+  };
   unsaved_report: { args: { dirty: boolean }; result: null };
   window_close_ack: { args: { request: number }; result: boolean };
   window_close_resolve: {

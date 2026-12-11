@@ -397,11 +397,13 @@ test("收起侧栏后仍能导航，并切换应用主题", async () => {
   await user.click(nav.getByRole("button", { name: "收起侧栏" }));
   expect(nav.queryByRole("combobox", { name: "当前项目" })).toBeNull();
   await user.click(nav.getByRole("link", { name: "设置" }));
-  expect(nav.getByRole("link", { name: "设置" })).toHaveAttribute(
-    "aria-current",
-    "page",
+  await waitFor(() =>
+    expect(nav.getByRole("link", { name: "设置" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    ),
   );
-  await user.click(screen.getByRole("button", { name: "浅色" }));
+  await user.click(await screen.findByRole("button", { name: "浅色" }));
   expect(setTheme).toHaveBeenCalledWith({ theme: "light" });
   expect(container.querySelector("[data-theme]")).toHaveAttribute(
     "data-theme",

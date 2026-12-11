@@ -58,6 +58,7 @@ Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust
 - [应用设置与迁移](docs/settings.md)。业务模块注册自己的类型化设置：应用级设置保存在本机，项目级设置保存在项目内并随项目复制、导出和导入；旧版本逐级迁移，损坏时只恢复受影响的模块并保留备份。
 - [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目上下文读写随项目迁移的资源和仅限本机的数据，写法见 [example_note.rs](src-tauri/src/product/example_note.rs)。
 - [未保存修改、撤销重做与快捷键](docs/editing.md)。编辑类模块登记未保存的修改，关窗、切换或删除当前项目、安装更新、离开页面前统一询问保存；提供按项目隔离的撤销栈和集中注册的快捷键，写法见 [ExamplePage.tsx](src/product/ExamplePage.tsx) 的项目备注。
+- [托盘与开机自启动](docs/tray-autostart.md)。产品在 [tray-autostart.json](src-tauri/tray-autostart.json) 中开启后，用户可选择关闭窗口时最小化到托盘、登录 Windows 时自动启动并隐藏到托盘；默认关闭。隐藏到托盘不询问保存也不丢修改，托盘“退出”照常询问；自启动状态以注册表实际状态为准。
 - [后台任务](docs/tasks.md)。长任务绑定启动时的项目，报告进度并支持取消，标题栏统一显示，写法见 [example_note.rs](src-tauri/src/product/example_note.rs) 的示例报告。
 - [软件授权](docs/licensing.md)。配置外部 Grantmint 服务后可激活和续期，授权状态通过非阻塞提示呈现。
 - [本机 MCP](docs/mcp.md)。默认关闭，设置页可启停和设置端口。空模板的工具清单为空。

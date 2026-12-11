@@ -206,7 +206,8 @@ fn visible(rect: &Rect, displays: &[Display], scale: f64) -> bool {
     covered >= core.area()
 }
 
-pub fn open(app: &AppHandle, root: &Path) -> Result<(), Box<dyn Error>> {
+/// `hidden` 为真时只创建不显示（开机自启动且选择了启动时最小化到托盘）。
+pub fn open(app: &AppHandle, root: &Path, hidden: bool) -> Result<(), Box<dyn Error>> {
     let mut config = app
         .config()
         .app
@@ -221,7 +222,8 @@ pub fn open(app: &AppHandle, root: &Path) -> Result<(), Box<dyn Error>> {
         height: config.min_height.unwrap_or(0.0),
     };
     let placement = load(&path).and_then(|saved| place(&saved, &displays(app), min));
-    let show = config.visible;
+    let show = config.visible && !hidden;
+    config.visible = show;
     if placement.is_some() {
         config.visible = false;
         config.center = false;

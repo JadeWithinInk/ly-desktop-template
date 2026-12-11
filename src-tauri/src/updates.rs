@@ -345,7 +345,10 @@ pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<S
     let exiting = app.clone();
     let updater = app
         .updater_builder()
-        .on_before_exit(move || crate::diagnostics::end_session(&exiting))
+        .on_before_exit(move || {
+            crate::tray::conceal(&exiting, true);
+            crate::diagnostics::end_session(&exiting);
+        })
         .endpoints(vec![endpoint])
         .map_err(|e| Text::Raw(e.to_string()))?
         .pubkey(config.public_key)
@@ -417,6 +420,7 @@ pub async fn update_install(
     result.map_err(|e| {
         forget_relaunch(&root);
         crate::diagnostics::resume_session(&app);
+        crate::tray::conceal(&app, false);
         let error = text!("updates.installFailed", error = e.to_string());
         tracing::warn!(version = %update.version, reason = %e, "更新未安装");
         publish(&app, state.install.fail(error.clone()));

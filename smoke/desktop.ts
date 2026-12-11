@@ -265,6 +265,8 @@ export class DesktopApp {
 
 export class Workspace {
   readonly dataDir: string;
+  // 额外的环境变量，例如用 LY_DESKTOP_TRAY_AUTOSTART 在调试版中开启托盘
+  readonly variables: Record<string, string> = {};
   private readonly webviewDir: string;
   private readonly apps: DesktopApp[] = [];
   private readonly others: { child: ChildProcess; output: string[] }[] = [];
@@ -291,6 +293,7 @@ export class Workspace {
       ...process.env,
       [DATA_DIR_VARIABLE]: this.dataDir,
       WEBVIEW2_USER_DATA_FOLDER: this.webviewDir,
+      ...this.variables,
     };
     delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
     delete env[BROWSER_ARGS_VARIABLE];
@@ -302,7 +305,7 @@ export class Workspace {
     return join(this.webviewDir, "EBWebView");
   }
 
-  async launch(): Promise<DesktopApp> {
+  async launch(args: string[] = []): Promise<DesktopApp> {
     if (!existsSync(appPath))
       throw new Error(`找不到 ${appPath}，请先运行 pnpm smoke 构建调试版`);
     await until(
@@ -312,7 +315,7 @@ export class Workspace {
     );
     const portFile = join(this.browserDir, "DevToolsActivePort");
     rmSync(portFile, { force: true });
-    const child = spawn(appPath, [], {
+    const child = spawn(appPath, args, {
       env: this.env(true),
       stdio: ["ignore", "pipe", "pipe"],
     });
