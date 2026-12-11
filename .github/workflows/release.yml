@@ -49,7 +49,7 @@ jobs:
           if ($env:DRY_RUN -eq "true") {
             "**演练**：使用一次性更新密钥与临时更新配置，产物只上传为 workflow artifact，不创建 Release。" >> $env:GITHUB_STEP_SUMMARY
           } elseif (-not $env:RELEASE_TAG.StartsWith("v")) {
-            throw "正式发版需要 v 开头的 tag，当前为 $env:RELEASE_TAG。只想验证流程时勾选“演练”。"
+            throw "正式发版需要 v 开头的 tag，当前为 $env:RELEASE_TAG。只想验证流程时勾选 dry_run（演练）。"
           }
       - uses: actions/checkout@v4
         with:
