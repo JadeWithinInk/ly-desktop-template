@@ -25,8 +25,18 @@ export const errorText = (error: unknown) =>
 
 export type Theme = "system" | "light" | "dark";
 export type Project = { id: string; name: string; description: string };
+export type DataProblem =
+  | { kind: "newer"; version: number; supported: number }
+  | { kind: "damaged" | "failed"; reason: string };
+export type UnavailableProject = {
+  id: string;
+  name: string | null;
+} & DataProblem;
+export type ModuleProblem = { module: string } & DataProblem;
 export type Projects = {
   projects: Project[];
+  unavailable: UnavailableProject[];
+  problems: Record<string, ModuleProblem[]>;
   activeId: string | null;
   openedAt: Record<string, number>;
   revision: number;

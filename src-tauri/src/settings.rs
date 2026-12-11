@@ -23,7 +23,7 @@ fn add_module_area(mut document: Value) -> Result<Value, String> {
     Ok(document)
 }
 
-fn migrate(mut value: Value, from: u32, chain: &[Migration]) -> Result<Value, String> {
+pub(crate) fn migrate(mut value: Value, from: u32, chain: &[Migration]) -> Result<Value, String> {
     for (version, step) in (from..).zip(&chain[from as usize - 1..]) {
         value = step(value).map_err(|e| format!("v{version} → v{} 迁移失败：{e}", version + 1))?;
     }

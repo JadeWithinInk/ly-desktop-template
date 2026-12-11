@@ -1,4 +1,4 @@
-use crate::projects::{ProjectContext, Projects, atomic_file};
+use crate::projects::{ProjectContext, ProjectModule, Projects, atomic_file};
 use crate::tasks::{NewTask, TaskHandle, Tasks};
 use serde::Serialize;
 use std::fs;
@@ -12,6 +12,12 @@ const MAX_CHARS: usize = 2000;
 const REPORT_FILE: &str = "report.txt";
 const REPORT_STEPS: u32 = 5;
 const REPORT_STEP_DELAY: Duration = Duration::from_millis(1500);
+
+pub struct NoteData;
+
+impl ProjectModule for NoteData {
+    const NAME: &'static str = MODULE;
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
