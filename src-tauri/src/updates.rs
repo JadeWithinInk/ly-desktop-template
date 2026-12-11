@@ -241,8 +241,10 @@ pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<S
     if endpoint.scheme() != "https" || config.public_key.trim().is_empty() {
         return Err("更新服务需要 HTTPS 地址和验签公钥".into());
     }
+    let exiting = app.clone();
     let updater = app
         .updater_builder()
+        .on_before_exit(move || crate::diagnostics::end_session(&exiting))
         .endpoints(vec![endpoint])
         .map_err(|e| e.to_string())?
         .pubkey(config.public_key)
@@ -304,6 +306,7 @@ pub async fn update_install(
         .await;
     result.map_err(|e| {
         forget_relaunch(&root);
+        crate::diagnostics::resume_session(&app);
         let error = format!("安装更新失败：{e}");
         tracing::warn!(version = %update.version, reason = %e, "更新未安装");
         publish(&app, state.install.fail(error.clone()));

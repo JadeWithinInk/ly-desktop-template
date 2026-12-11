@@ -48,6 +48,7 @@ pub struct Settings {
     pub theme: Theme,
     pub mcp_enabled: bool,
     pub mcp_port: u16,
+    pub diagnostics_auto_send: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -55,6 +56,7 @@ impl Default for Settings {
             theme: Theme::System,
             mcp_enabled: false,
             mcp_port: 8765,
+            diagnostics_auto_send: false,
         }
     }
 }

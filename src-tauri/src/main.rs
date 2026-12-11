@@ -111,9 +111,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 version: app.package_info().version.to_string(),
                 commit: env!("APP_COMMIT").into(),
                 built_at,
-                data_dir: root,
+                data_dir: root.clone(),
                 log_dir,
             });
+            diagnostics::start_session(app.handle(), &root);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -127,6 +128,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             logging::open_current_log,
             crash::log_frontend_error,
             diagnostics::diagnostics_export,
+            diagnostics::diagnostics_upload_status,
+            diagnostics::diagnostics_upload_start,
+            diagnostics::diagnostics_auto_send_set,
+            diagnostics::diagnostics_crash_dismiss,
             mcp::mcp_status,
             mcp::mcp_configure,
             updates::update_check,
@@ -166,7 +171,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         instance::Acquired::Primary(instance) => app.manage(instance),
         instance::Acquired::Forwarded => return Ok(()),
     };
-    app.run(tasks::on_exit);
+    app.run(|app, event| {
+        let exiting = matches!(event, tauri::RunEvent::Exit);
+        tasks::on_exit(app, event);
+        if exiting {
+            diagnostics::end_session(app);
+        }
+    });
     Ok(())
 }
 

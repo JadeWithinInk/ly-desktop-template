@@ -155,6 +155,7 @@ fn framework_and_module_settings_survive_reopen() {
             "theme": "dark",
             "mcpEnabled": true,
             "mcpPort": 9100,
+            "diagnosticsAutoSend": false,
             "modules": {
                 "labels": { "version": 1, "data": { "prefix": "QA" } },
                 "listing": { "version": 1, "data": { "pageSize": 80 } },
@@ -312,6 +313,7 @@ fn version_one_file_is_migrated_with_user_settings_and_backup() {
             "theme": "dark",
             "mcpEnabled": true,
             "mcpPort": 9000,
+            "diagnosticsAutoSend": false,
             "modules": {},
         })
     );

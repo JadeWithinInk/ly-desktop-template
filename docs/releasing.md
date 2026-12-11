@@ -51,7 +51,7 @@ gh secret set WINDOWS_CERTIFICATE --body ([Convert]::ToBase64String([IO.File]::R
 gh secret set WINDOWS_CERTIFICATE_PASSWORD
 ```
 
-未配置更新私钥、`updater.json` 未启用或公钥无效时，流水线在构建前失败，不会产出无法更新的版本。
+未配置更新私钥、`updater.json` 未启用或公钥无效时，流水线在构建前失败，不会产出无法更新的版本。`src-tauri/diagnostics.json` 启用了[诊断回传](diagnostics.md#回传给技术支持)但地址不是 HTTPS、请求头或上限无效时，同样在构建前失败；未启用时只在日志中注明。
 
 ## 发布一个版本
 

@@ -13,8 +13,13 @@ use std::{
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
+pub mod session;
+mod support;
 #[cfg(test)]
 mod tests;
+pub mod upload;
+
+pub use support::*;
 
 pub const LOG_BUDGET: u64 = 64 * 1024 * 1024;
 const MODULE_BUDGET: u64 = 16 * 1024 * 1024;
@@ -32,7 +37,40 @@ const SECRET_HINTS: &[&str] = &[
     "authorization",
     "cookie",
 ];
-const EXCLUDED: &[&str] = &[
+pub(crate) const CONTENTS: &[(&str, &str)] = &[
+    (
+        "manifest.json",
+        "清单：文件列表、日志截断情况、业务模块收集结果与排除项说明",
+    ),
+    (
+        "app.json",
+        "应用名称、版本、提交、构建时间、数据目录与操作系统版本",
+    ),
+    (
+        "settings.json",
+        "用户设置（含模块设置），疑似凭据的字段值已隐去",
+    ),
+    (
+        "license.json",
+        "授权状态摘要：状态、说明、授权编号与到期时间",
+    ),
+    (
+        "projects.json",
+        "项目概况：数量、编号、格式版本与当前项目，不含名称、描述和项目内容",
+    ),
+    ("services.json", "本机 MCP、在线更新与诊断回传的配置状态"),
+    ("logs/", "保留期内的运行日志，合计最多 64 MiB"),
+];
+
+fn described(path: &str) -> &'static str {
+    CONTENTS
+        .iter()
+        .find(|(p, _)| *p == path)
+        .map(|(_, d)| *d)
+        .unwrap_or_default()
+}
+
+pub(crate) const EXCLUDED: &[&str] = &[
     "授权模块的本机存储（licensing/：设备私钥、证书、校验状态）",
     "激活凭据（只在激活请求中使用，不落盘）",
     "项目的 portable/ 与 local/ 内容，以及项目名称和描述",
@@ -84,7 +122,7 @@ impl ModuleFiles {
 
 type Collect = Box<dyn Fn(&mut ModuleFiles) -> Result<(), String> + Send + Sync>;
 
-struct Registered {
+pub(crate) struct Registered {
     name: &'static str,
     collect: Collect,
 }
@@ -119,6 +157,12 @@ impl Registry {
 }
 
 pub struct Diagnostics(Arc<Vec<Registered>>);
+
+impl Diagnostics {
+    pub(crate) fn module_names(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.0.iter().map(|m| m.name)
+    }
+}
 
 pub(crate) struct Sources {
     pub app: Value,
@@ -470,32 +514,20 @@ fn write_bundle<W: Write + Seek>(
             excluded: EXCLUDED,
         },
     };
-    bundle.add_json(
-        "app.json",
-        &sources.app,
-        "应用名称、版本、提交、构建时间、数据目录与操作系统版本",
-    )?;
+    bundle.add_json("app.json", &sources.app, described("app.json"))?;
     if let Some(value) = settings(&sources.data_dir, &mut bundle.manifest.notes) {
-        bundle.add_json(
-            "settings.json",
-            &value,
-            "用户设置（含模块设置），疑似凭据的字段值已隐去",
-        )?;
+        bundle.add_json("settings.json", &value, described("settings.json"))?;
     }
-    bundle.add_json(
-        "license.json",
-        &sources.license,
-        "授权状态摘要：状态、说明、授权编号与到期时间",
-    )?;
+    bundle.add_json("license.json", &sources.license, described("license.json"))?;
     bundle.add_json(
         "projects.json",
         &projects(&sources.data_dir, sources.current_project.as_deref()),
-        "项目概况：数量、编号、格式版本与当前项目，不含名称、描述和项目内容",
+        described("projects.json"),
     )?;
     bundle.add_json(
         "services.json",
         &sources.services,
-        "本机 MCP 与在线更新的配置状态",
+        described("services.json"),
     )?;
     add_modules(&mut bundle, modules)?;
     add_logs(&mut bundle, &sources.log_dir, log_budget)?;
@@ -596,6 +628,59 @@ fn update_config() -> Value {
     })
 }
 
+pub(crate) struct Snapshot {
+    pub(crate) info: crate::AppInfo,
+    mcp: Value,
+    current_project: Option<String>,
+}
+
+impl Snapshot {
+    pub async fn take(app: &AppHandle) -> Self {
+        let info = app.state::<crate::AppInfo>().inner().clone();
+        let preferences = app.state::<crate::settings::Preferences>().get();
+        let mcp = app
+            .state::<crate::mcp::Mcp>()
+            .status(preferences.mcp_port)
+            .await;
+        let current_project = app
+            .state::<crate::projects::Projects>()
+            .current()
+            .map(|p| p.id);
+        Self {
+            info,
+            mcp: serde_json::to_value(mcp).unwrap_or(Value::Null),
+            current_project,
+        }
+    }
+
+    pub fn sources(self) -> Sources {
+        logging::flush();
+        let info = self.info;
+        Sources {
+            app: json!({
+                "name": info.name,
+                "version": info.version,
+                "commit": info.commit,
+                "builtAt": info.built_at,
+                "dataDir": info.data_dir,
+                "logDir": info.log_dir,
+                "exportedAt": chrono::Local::now().to_rfc3339(),
+                "os": os_info(),
+            }),
+            license: serde_json::to_value(crate::licensing::current_status())
+                .unwrap_or(Value::Null),
+            services: json!({
+                "mcp": self.mcp,
+                "update": update_config(),
+                "diagnosticsUpload": upload::summary(),
+            }),
+            data_dir: info.data_dir,
+            log_dir: info.log_dir,
+            current_project: self.current_project,
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn diagnostics_export(
     app: AppHandle,
@@ -615,39 +700,11 @@ pub async fn diagnostics_export(
         return Ok(None);
     };
     let target = selected.path().to_path_buf();
-    let info = app.state::<crate::AppInfo>().inner().clone();
-    let preferences = app.state::<crate::settings::Preferences>().get();
-    let mcp = app
-        .state::<crate::mcp::Mcp>()
-        .status(preferences.mcp_port)
-        .await;
-    let current_project = app
-        .state::<crate::projects::Projects>()
-        .current()
-        .map(|p| p.id);
+    let snapshot = Snapshot::take(&app).await;
     let modules = state.0.clone();
     tracing::info!(path = %target.display(), "开始导出诊断包");
     let result = tauri::async_runtime::spawn_blocking(move || {
-        logging::flush();
-        let sources = Sources {
-            app: json!({
-                "name": info.name,
-                "version": info.version,
-                "commit": info.commit,
-                "builtAt": info.built_at,
-                "dataDir": info.data_dir,
-                "logDir": info.log_dir,
-                "exportedAt": chrono::Local::now().to_rfc3339(),
-                "os": os_info(),
-            }),
-            license: serde_json::to_value(crate::licensing::current_status())
-                .unwrap_or(Value::Null),
-            services: json!({ "mcp": mcp, "update": update_config() }),
-            data_dir: info.data_dir,
-            log_dir: info.log_dir,
-            current_project,
-        };
-        export(&sources, &modules, &target, LOG_BUDGET).map(|_| target)
+        export(&snapshot.sources(), &modules, &target, LOG_BUDGET).map(|_| target)
     })
     .await
     .map_err(|e| format!("诊断包导出任务失败：{e}"))?;
