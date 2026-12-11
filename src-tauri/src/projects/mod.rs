@@ -51,6 +51,7 @@ struct Inner {
     current: Mutex<Option<ProjectIdentity>>,
     changes: broadcast::Sender<CurrentProjectChange>,
     revisions: watch::Sender<u64>,
+    settings: crate::settings::ProjectNotices,
 }
 
 fn error(message: impl Into<String>) -> io::Error {
@@ -210,6 +211,7 @@ impl Projects {
             current: Mutex::new(state.current()),
             changes: broadcast::channel(events::BACKLOG).0,
             revisions: watch::channel(0).0,
+            settings: Default::default(),
             state: Mutex::new(state),
         })))
     }

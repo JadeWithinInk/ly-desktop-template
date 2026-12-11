@@ -93,6 +93,24 @@ export const saveModuleSettings = <M extends ModuleName>(
   call("module_settings_set", { module, value }) as Promise<
     ModuleSettings<ModuleSettingsTable[M]>
   >;
+export type ProjectModuleSettings<T> = ModuleSettings<T> & {
+  projectId: string;
+};
+export type ExampleProjectSettings = { reportTitle: string };
+export type ProjectSettingsTable = { "example-report": ExampleProjectSettings };
+export type ProjectModuleName = keyof ProjectSettingsTable;
+export const projectSettings = <M extends ProjectModuleName>(module: M) =>
+  call("project_settings_get", { module }) as Promise<
+    ProjectModuleSettings<ProjectSettingsTable[M]>
+  >;
+export const saveProjectSettings = <M extends ProjectModuleName>(
+  projectId: string,
+  module: M,
+  value: ProjectSettingsTable[M],
+) =>
+  call("project_settings_set", { projectId, module, value }) as Promise<
+    ProjectModuleSettings<ProjectSettingsTable[M]>
+  >;
 export type ExampleNote = {
   projectId: string;
   text: string;
