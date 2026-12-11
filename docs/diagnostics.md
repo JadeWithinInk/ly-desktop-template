@@ -26,7 +26,7 @@ panic 之后的表现取决于它发生的位置：
 
 以下三类错误通过 `log_frontend_error` 命令写入同一份日志，记录类型、当前路由、错误信息和堆栈：
 
-- [ErrorBoundary](../src/layout/ErrorBoundary.tsx) 捕获的页面渲染错误，附带 React 组件栈；
+- [ErrorBoundary](../src/layout/ErrorBoundary.tsx) 捕获的页面渲染错误，附带 React 组件栈；按需加载的页面文件载入失败也归入此类，堆栈以 `PageLoadError` 开头（见[页面注册](product.md#页面注册)）；
 - `window` 上未捕获的异常（`error` 事件）；
 - 未处理的 Promise 拒绝（`unhandledrejection` 事件）。
 

@@ -27,6 +27,7 @@ pnpm check:i18n
 pnpm check:deps
 pnpm test
 pnpm build
+pnpm check:bundle
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features custom-protocol -- -D warnings
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
@@ -40,6 +41,8 @@ pnpm package
 pnpm audit:npm
 pnpm audit:rust
 ```
+
+`pnpm check:bundle` 读取 `pnpm build` 的产物，检查入口脚本、首屏脚本合计与单个 chunk 是否超出 `package.json` 中 `bundleBudget` 的预算，见[测试](docs/testing.md#构建体积预算)。
 
 Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust 测试的内嵌前端资源前，先运行 `pnpm build`。
 
