@@ -10,6 +10,7 @@ use windows_core::{Interface, PWSTR};
 use windows_sys::Win32::{
     Foundation::CloseHandle,
     System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess},
+    UI::WindowsAndMessaging::{IsIconic, IsWindowVisible},
 };
 
 pub const RELOAD_WINDOW: Duration = Duration::from_secs(60);
@@ -273,13 +274,14 @@ impl Recovery {
     }
 }
 
-/// 前端心跳的超时判定。页面不可见时浏览器会节流定时器，此时不判定。
+/// 前端心跳的超时判定。页面不可见或窗口隐藏、最小化时浏览器会节流定时器，此时不判定。
 #[derive(Debug, Default)]
 struct Watchdog {
     beat: Option<Instant>,
     visible: bool,
     tick: Option<Instant>,
     reported: bool,
+    hidden: bool,
 }
 
 impl Watchdog {
@@ -293,6 +295,14 @@ impl Watchdog {
     fn reset(&mut self) {
         self.beat = None;
         self.reported = false;
+    }
+
+    /// 窗口隐藏到托盘或最小化时页面可能来不及报告自己不可见；重新显示后重新计时。
+    fn window(&mut self, shown: bool, now: Instant) {
+        if shown && self.hidden {
+            self.rearm(now);
+        }
+        self.hidden = !shown;
     }
 
     fn rearm(&mut self, now: Instant) {
@@ -310,7 +320,7 @@ impl Watchdog {
             return None;
         }
         let silent = now.saturating_duration_since(self.beat?);
-        if self.visible && !self.reported && silent >= HEARTBEAT_TIMEOUT {
+        if self.visible && !self.hidden && !self.reported && silent >= HEARTBEAT_TIMEOUT {
             self.reported = true;
             Some(silent)
         } else {
@@ -478,12 +488,14 @@ pub struct Health(Arc<Inner>);
 
 struct Inner {
     window: WebviewWindow,
+    hwnd: Option<isize>,
     status: Mutex<Status>,
 }
 
 pub fn attach(window: &WebviewWindow) {
     let health = Health(Arc::new(Inner {
         window: window.clone(),
+        hwnd: window.hwnd().ok().map(|hwnd| hwnd.0 as isize),
         status: Mutex::default(),
     }));
     window.manage(health.clone());
@@ -687,15 +699,25 @@ impl Health {
         Ok(ids.into_iter().filter(|id| terminate(*id)).count())
     }
 
+    /// 直接查询窗口句柄，不经事件循环：主线程卡住时仍能判定。
+    fn shown(&self) -> bool {
+        self.0.hwnd.is_none_or(|hwnd| unsafe {
+            IsWindowVisible(hwnd as _) != 0 && IsIconic(hwnd as _) == 0
+        })
+    }
+
     fn watch(&self) {
         loop {
             std::thread::sleep(TICK);
+            let shown = self.shown();
             let silent = {
                 let mut status = self.status();
                 if status.recovery.closing {
                     return;
                 }
-                status.watchdog.tick(Instant::now())
+                let now = Instant::now();
+                status.watchdog.window(shown, now);
+                status.watchdog.tick(now)
             };
             let Some(silent) = silent else {
                 continue;
@@ -1034,6 +1056,31 @@ mod tests {
         let mut watchdog = Watchdog::default();
         watchdog.beat(false, start);
         assert_eq!(ticking(&mut watchdog, start, 300), None);
+    }
+
+    #[test]
+    fn a_window_hidden_to_the_tray_is_not_judged_and_rearms_when_shown() {
+        let start = Instant::now();
+        let mut watchdog = Watchdog::default();
+        watchdog.beat(true, start);
+        watchdog.window(false, start);
+        assert_eq!(
+            ticking(&mut watchdog, start, 600),
+            None,
+            "最后一次心跳仍报告可见"
+        );
+        let shown = at(start, 600);
+        watchdog.window(true, shown);
+        assert_eq!(
+            ticking(&mut watchdog, shown, HEARTBEAT_TIMEOUT.as_secs() - 1),
+            None,
+            "重新显示后重新计时"
+        );
+        assert!(
+            watchdog
+                .tick(at(shown, HEARTBEAT_TIMEOUT.as_secs()))
+                .is_some()
+        );
     }
 
     #[test]

@@ -20,7 +20,7 @@
 | `diagnostics(registry, app)` | 项目、后台任务、设置等状态登记之后 | 用 `.module(...)` 注册诊断包模块 | [诊断包](diagnostics.md#业务模块追加诊断内容) |
 | `commands()` | 构建应用时 | 用 `commands![...]` 登记前端可调用的命令 | [前后端命令](commands.md) |
 | `mcp_tools()` | 创建 MCP 服务时 | 返回产品的 MCP 工具路由 | [本机 MCP](mcp.md) |
-| `setup(app)` | 框架初始化完成后 | 用 `app.manage` 登记产品自己的状态、启动后台工作等 | |
+| `setup(app)` | 框架初始化完成后 | 用 `app.manage` 登记产品自己的状态、启动后台工作，用 `crate::tray::add_menu_item` 追加托盘菜单项等 | [托盘与开机自启动](tray-autostart.md#追加托盘菜单项) |
 
 产品模块在 `product/mod.rs` 中用 `mod` 声明，例如 `mod recipes;` 对应 `src-tauri/src/product/recipes.rs`。框架类型从 `crate::` 引用（`crate::projects::Projects`、`crate::tasks::Tasks` 等）。函数签名属于框架与产品之间的约定，模板改动它们时按破坏性变更处理。
 

@@ -157,6 +157,10 @@ fn framework_and_module_settings_survive_reopen() {
             "mcpPort": 9100,
             "diagnosticsAutoSend": false,
             "updateChannel": "stable",
+            "closeToTray": false,
+            "launchAtLogin": false,
+            "startHidden": false,
+            "trayHintShown": false,
             "modules": {
                 "labels": { "version": 1, "data": { "prefix": "QA" } },
                 "listing": { "version": 1, "data": { "pageSize": 80 } },
@@ -314,6 +318,33 @@ fn update_channel_defaults_to_stable_without_migration_and_persists() {
 }
 
 #[test]
+fn tray_and_autostart_fields_default_off_without_migration_and_persist() {
+    let dir =
+        seeded(r#"{"schema":2,"theme":"dark","mcpEnabled":false,"mcpPort":8765,"modules":{}}"#);
+    let prefs = modules().open(dir.path()).unwrap();
+    let settings = prefs.get();
+    assert!(!settings.close_to_tray);
+    assert!(!settings.launch_at_login);
+    assert!(!settings.start_hidden);
+    assert!(!settings.tray_hint_shown);
+    assert_eq!(file_count(&dir), 1);
+    prefs
+        .update(|s| {
+            s.close_to_tray = true;
+            s.launch_at_login = true;
+            s.start_hidden = true;
+        })
+        .unwrap();
+    let file = stored(&dir);
+    assert_eq!(file["schema"], 2);
+    assert_eq!(file["closeToTray"], true);
+    assert_eq!(file["launchAtLogin"], true);
+    assert_eq!(file["startHidden"], true);
+    let reopened = modules().open(dir.path()).unwrap().get();
+    assert!(reopened.close_to_tray && reopened.launch_at_login && reopened.start_hidden);
+}
+
+#[test]
 fn version_one_file_is_migrated_with_user_settings_and_backup() {
     let original = r#"{"schema":1,"theme":"dark","mcpEnabled":true,"mcpPort":9000}"#;
     let dir = seeded(original);
@@ -333,6 +364,10 @@ fn version_one_file_is_migrated_with_user_settings_and_backup() {
             "mcpPort": 9000,
             "diagnosticsAutoSend": false,
             "updateChannel": "stable",
+            "closeToTray": false,
+            "launchAtLogin": false,
+            "startHidden": false,
+            "trayHintShown": false,
             "modules": {},
         })
     );

@@ -137,13 +137,13 @@ Tauri 核心、构建工具和插件分别发布，各自取同一批发布中�
 
 | 用途 | crate |
 | --- | --- |
-| 桌面运行与构建 | `tauri`、`tauri-build`（构建依赖） |
+| 桌面运行与构建 | `tauri`（启用 `tray-icon`，供产品可选的系统托盘使用）、`tauri-build`（构建依赖） |
 | 在线更新、打开当前日志 | `tauri-plugin-updater`、`tauri-plugin-opener` |
 | 配置与项目清单 | `serde`、`serde_json`、`uuid` |
 | 项目包与诊断包、完整性校验、文件选择与原生对话框 | `zip`、`sha2`、`rfd`（启用 `common-controls-v6`，对话框可用自定义按钮文字） |
 | 运行日志、文本格式、按日期或大小分卷 | `tracing`、`tracing-subscriber`、`flexi_logger`（`trc` 集成）、`chrono` |
 | MCP、异步运行时、本机 HTTP、重复启动的命名管道通知 | `rmcp`、`tokio`、`tokio-util`、`axum` |
-| 授权服务请求、Windows 设备身份与 DPAPI、重复启动时切换窗口、窗口最大化与最小化判定、结束无响应的渲染进程 | `reqwest`、`rustls`、`windows-sys` |
+| 授权服务请求、Windows 设备身份与 DPAPI、重复启动时切换窗口、窗口最大化与最小化判定、结束无响应的渲染进程、开机自启动的注册表项 | `reqwest`、`rustls`、`windows-sys` |
 | WebView2 进程故障事件与进程列表 | `webview2-com`、`windows-core` |
 
 ## 授权 SDK
@@ -157,6 +157,10 @@ Tauri 核心、构建工具和插件分别发布，各自取同一批发布中�
 ## 单实例
 
 未采用 `tauri-plugin-single-instance`。截至 2.4.4，它在 Windows 上以应用标识（可选附加版本号）命名互斥量和消息窗口，与数据目录无关，会让共用应用标识的调试版与正式版互相挡住。它用 `SendMessageW` 转交以 `|` 拼接的参数（参数本身含 `|` 时会被拆开），已运行实例的主线程卡死时第二个进程会一直阻塞，无法回落到数据目录被占用的提示。模板改用 tokio 命名管道，管道名由应用标识、Windows 会话号和数据目录路径的摘要组成，`.instance.lock` 仍是数据目录独占的依据。
+
+## 开机自启动
+
+未采用 `tauri-plugin-autostart`。截至 2.5.1，它以产品名作为 `Run` 下的值名，调试版与正式版共用同一项，开发时打开开关会把正式版的启动项改成指向调试版程序；它还向前端暴露一组命令与权限。模板用已有的 `windows-sys` 注册表接口在 [autostart.rs](../src-tauri/src/autostart.rs) 中直接读写，按构建区分值名，并识别任务管理器中的禁用状态，见[托盘与开机自启动](tray-autostart.md#实现)。`tray-icon` 特性引入的 `tray-icon` crate 与 Tauri 同批发布，锁文件中原已解析。
 
 ## 窗口状态
 

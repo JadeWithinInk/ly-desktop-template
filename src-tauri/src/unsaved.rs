@@ -1,3 +1,4 @@
+use crate::tray::{Close, Closing, Tray};
 use serde::Serialize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -12,6 +13,16 @@ pub enum Decision {
     Allow,
     Ask(u64),
     Remind(u64),
+    Hide { hint: bool },
+}
+
+/// 关闭主窗口的完整决策：开启“关闭时最小化到托盘”时隐藏且不询问保存（界面与未保存的修改都留在内存中）；
+/// 否则（含托盘“退出”）按未保存修改的确认流程关闭。
+fn decide(closing: Option<&mut Closing>, guard: &mut Guard) -> Decision {
+    match closing.map(Closing::request) {
+        Some(Close::Hide { hint }) => Decision::Hide { hint },
+        _ => guard.request(),
+    }
 }
 
 #[derive(Debug, Default)]
@@ -142,9 +153,17 @@ impl Unsaved {
             let WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
-            let decision = state.guard().request();
+            let tray = handle.try_state::<Tray>();
+            let decision = decide(
+                tray.as_ref().map(|t| t.closing()).as_deref_mut(),
+                &mut state.guard(),
+            );
             match decision {
                 Decision::Allow => {}
+                Decision::Hide { hint } => {
+                    api.prevent_close();
+                    crate::tray::hide(&handle, hint);
+                }
                 Decision::Ask(id) => {
                     if let Err(e) = handle.emit(CLOSE_REQUESTED, CloseRequest { request: id }) {
                         tracing::warn!(reason = %e, "无法通知界面关闭请求，直接关闭");
@@ -221,6 +240,8 @@ pub async fn window_close_resolve(
     if state.guard().resolve(request, proceed) {
         tracing::info!(request, "已确认关闭窗口");
         close(&window);
+    } else if !proceed && let Some(tray) = window.try_state::<Tray>() {
+        tray.closing().stay();
     }
     Ok(())
 }
@@ -329,6 +350,85 @@ mod tests {
         assert!(!guard.ack(first));
         assert!(!guard.resolve(first, true));
         assert!(guard.ack(second));
+    }
+
+    fn tray(hinted: bool) -> Closing {
+        let mut closing = Closing::default();
+        closing.set_hide(true);
+        if hinted {
+            closing.request();
+        }
+        closing
+    }
+
+    #[test]
+    fn closing_to_the_tray_hides_without_asking_even_with_unsaved_changes() {
+        let mut guard = dirty();
+        let mut closing = tray(false);
+        assert_eq!(
+            decide(Some(&mut closing), &mut guard),
+            Decision::Hide { hint: true }
+        );
+        assert_eq!(
+            decide(Some(&mut closing), &mut guard),
+            Decision::Hide { hint: false }
+        );
+        assert!(guard.dirty, "隐藏不丢弃未保存的修改");
+        assert_eq!(guard.pending, None);
+    }
+
+    #[test]
+    fn without_the_tray_option_closing_asks_or_exits_as_before() {
+        let mut closing = Closing::default();
+        assert_eq!(
+            decide(Some(&mut closing), &mut Guard::default()),
+            Decision::Allow
+        );
+        assert!(matches!(
+            decide(Some(&mut closing), &mut dirty()),
+            Decision::Ask(_)
+        ));
+        assert!(matches!(decide(None, &mut dirty()), Decision::Ask(_)));
+    }
+
+    #[test]
+    fn quitting_from_the_tray_asks_and_a_cancel_returns_to_hiding() {
+        let mut guard = dirty();
+        let mut closing = tray(true);
+        closing.quit();
+        let Decision::Ask(id) = decide(Some(&mut closing), &mut guard) else {
+            panic!("托盘退出应询问保存");
+        };
+        guard.ack(id);
+        assert_eq!(
+            decide(Some(&mut closing), &mut guard),
+            Decision::Remind(id),
+            "确认期间再次关闭只提醒"
+        );
+        assert!(!guard.resolve(id, false));
+        closing.stay();
+        assert_eq!(
+            decide(Some(&mut closing), &mut guard),
+            Decision::Hide { hint: false }
+        );
+
+        closing.quit();
+        let Decision::Ask(id) = decide(Some(&mut closing), &mut guard) else {
+            panic!("托盘退出应询问保存");
+        };
+        guard.ack(id);
+        assert!(guard.resolve(id, true));
+        assert_eq!(decide(Some(&mut closing), &mut guard), Decision::Allow);
+    }
+
+    #[test]
+    fn quitting_from_the_tray_without_changes_exits_directly() {
+        let mut closing = tray(true);
+        closing.quit();
+        assert_eq!(
+            decide(Some(&mut closing), &mut Guard::default()),
+            Decision::Allow
+        );
     }
 
     #[test]

@@ -16,6 +16,7 @@ import { useApp } from "../app/state";
 import { call, desktop, errorText, type Mcp, type Theme } from "../desktop";
 import { useI18n } from "../i18n";
 import { projectSettingsForms, settingsCards } from "../product/settings";
+import { TrayAutostartCard } from "./TrayAutostartCard";
 
 const themes = [
   { value: "system", label: "settings.system", icon: Monitor },
@@ -74,6 +75,7 @@ export function SettingsPage() {
           />
         </Stack>
       </Card>
+      <TrayAutostartCard />
       <McpSettings />
       {settingsCards.map((Settings, index) => (
         <Settings key={index} />

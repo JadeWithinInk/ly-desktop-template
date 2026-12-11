@@ -58,6 +58,10 @@ pub struct Settings {
     pub mcp_port: u16,
     pub diagnostics_auto_send: bool,
     pub update_channel: UpdateChannel,
+    pub close_to_tray: bool,
+    pub launch_at_login: bool,
+    pub start_hidden: bool,
+    pub tray_hint_shown: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -67,6 +71,10 @@ impl Default for Settings {
             mcp_port: 8765,
             diagnostics_auto_send: false,
             update_channel: UpdateChannel::Stable,
+            close_to_tray: false,
+            launch_at_login: false,
+            start_hidden: false,
+            tray_hint_shown: false,
         }
     }
 }

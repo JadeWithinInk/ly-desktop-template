@@ -36,6 +36,7 @@ pnpm smoke:run -g "设置页"     # 只运行标题匹配的用例
 | `LY_DESKTOP_DATA_DIR` | `<临时目录>\data` | 应用的数据目录，见下文 |
 | `WEBVIEW2_USER_DATA_FOLDER` | `<临时目录>\webview` | WebView2 的缓存与浏览器进程隔离，不碰默认的 `<本地数据目录>\<应用标识>\EBWebView`，也不与正在运行的开发版共用浏览器进程 |
 | `LY_DESKTOP_BROWSER_ARGS` | `--remote-debugging-port=0` | 调试构建把它追加到主窗口的浏览器参数，WebView2 自选空闲端口开放 CDP，端口写入 `EBWebView\DevToolsActivePort` |
+| `LY_DESKTOP_TRAY_AUTOSTART` | 用例按需设置（`Workspace.variables`），如 `tray` | 调试构建临时开启[托盘与开机自启动](tray-autostart.md#调试与测试)，产品配置保持默认关闭 |
 
 调试端口不经 WebView2 自己的 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 传入：在 GitHub 的 Windows 运行器上，WebView2 没有采用这个环境变量追加的参数（同一做法在开发机上生效），应用正常启动却始终不开放端口。`LY_DESKTOP_BROWSER_ARGS` 只在调试构建（`debug_assertions`）中生效，值为空时视同未设置，正式版忽略它。设置后主窗口的浏览器参数为配置值（未配置时为 wry 的默认值）加上该变量的内容。
 
