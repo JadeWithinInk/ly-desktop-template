@@ -22,6 +22,7 @@ import {
   readIdentity,
   transformIdentityFile,
   validateIdentity,
+  withDefaults,
 } from "./lib/product-identity.mjs";
 
 const usage = `用法：pnpm sync-template [选项]
@@ -236,6 +237,7 @@ function productIdentity(git, lineage, base) {
       : "template";
   }
   try {
+    identity = withDefaults(identity);
     validateIdentity(identity);
   } catch (error) {
     fail(
@@ -267,7 +269,7 @@ function report(git, { base, target, ref, onboarding, identity }) {
     `合并基点：${short(base)}${onboarding ? "（首次接入，将先建立共同历史）" : ""}`,
   );
   console.log(
-    `产品身份：${identity.name} / ${identity.package} / ${identity.identifier} / .${identity.projectExtension}`,
+    `产品身份：${identity.name} / ${identity.package} / ${identity.identifier} / .${identity.projectExtension} / ${identity.urlScheme}://`,
   );
   const commits = git.lines(
     "log",

@@ -78,8 +78,15 @@ pub async fn projects_rename(
     blocking(&state, move |p| p.rename(&id, name, description)).await
 }
 
+/// 绑定该项目的其他窗口有未保存修改时拒绝删除，见 [`crate::windowing::ensure_project_saved`]。
 #[tauri::command]
-pub async fn projects_delete(state: State<'_, Projects>, id: String) -> Result<Snapshot, Text> {
+pub async fn projects_delete(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    state: State<'_, Projects>,
+    id: String,
+) -> Result<Snapshot, Text> {
+    crate::windowing::ensure_project_saved(&app, &id, window.label())?;
     blocking(&state, move |p| p.delete(&id)).await
 }
 

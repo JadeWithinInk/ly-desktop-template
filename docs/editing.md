@@ -48,11 +48,11 @@ useUnsavedChanges(`recipe:${projectId}`, draft.dirty, {
 
 | 操作 | 位置 | 询问时机 |
 | --- | --- | --- |
-| 关闭主窗口（标题栏按钮、Alt+F4、任务栏） | [unsaved.rs](../src-tauri/src/unsaved.rs)、`UnsavedProvider` | Rust 收到 `CloseRequested` 时，见下文 |
+| 关闭窗口（标题栏按钮、Alt+F4、任务栏） | [unsaved.rs](../src-tauri/src/unsaved.rs)、`UnsavedProvider` | Rust 收到 `CloseRequested` 时，见下文；多个窗口见[多个窗口](#多个窗口) |
 | 侧栏选择项目 | [Sidebar.tsx](../src/layout/Sidebar.tsx) | 调用 `projects_switch` 之前 |
 | 项目页“切换” | [ProjectsPage.tsx](../src/pages/ProjectsPage.tsx) | 调用 `projects_switch` 之前 |
 | 删除当前项目 | [ProjectsPage.tsx](../src/pages/ProjectsPage.tsx) | 删除对话框点“确认删除”之后、调用 `projects_delete` 之前；删除其他项目不询问 |
-| 安装更新并重启 | [UpdateCard.tsx](../src/pages/UpdateCard.tsx) | 更新确认对话框之后、调用 `update_install` 之前；失败重试同样询问 |
+| 安装更新并重启 | [UpdateCard.tsx](../src/pages/UpdateCard.tsx) | 更新确认对话框之后、调用 `update_install` 之前；失败重试同样询问。其他窗口有未保存修改时由 Rust 让这些窗口各自询问，见[多个窗口](#多个窗口) |
 | 离开页面 | `LeavePageGuard`（[App.tsx](../src/app/App.tsx)） | 路由路径变化前，只针对非 `persistent` 条目 |
 
 不需要拦截的路径：
@@ -66,7 +66,7 @@ useUnsavedChanges(`recipe:${projectId}`, draft.dirty, {
 2. 没有未保存修改时，Rust 直接放行关闭，不经过前端，前端是否正常都不影响关窗。
 3. 有未保存修改时，Rust 阻止关闭，向界面发送 `window:close-requested`（载荷 `{ request }`）。界面收到后立即调用 `window_close_ack` 应答，再弹出确认；用户选择后调用 `window_close_resolve { request, proceed }`。继续关闭时 Rust 放行下一次关闭请求并重新关闭窗口，[window_state.rs](../src-tauri/src/window_state.rs) 照常保存窗口位置，[tasks.rs](../src-tauri/src/tasks.rs) 的 `on_exit` 照常取消后台任务。
 4. 确认对话框打开期间再次关闭，窗口回到前台并保持对话框，不重复询问。
-5. 产品开启托盘、用户开启“关闭窗口时最小化到托盘”时，关闭只隐藏窗口，不询问也不丢弃未保存的修改；托盘“退出”按上述流程询问，见[托盘与开机自启动](tray-autostart.md#关闭窗口时最小化到托盘)。
+5. 产品开启托盘、用户开启“关闭窗口时最小化到托盘”时，关闭只隐藏主窗口，不询问也不丢弃未保存的修改，辅助窗口保持打开；托盘“退出”按上述流程询问，并且先询问所有辅助窗口，见[多个窗口](#多个窗口)与[托盘与开机自启动](tray-autostart.md#关闭窗口时最小化到托盘)。
 
 **兜底。** 前端卡死、白屏或脚本已崩溃时窗口必须仍能关闭：
 
@@ -77,6 +77,22 @@ useUnsavedChanges(`recipe:${projectId}`, draft.dirty, {
 
 取舍：限时只约束“应答”，不约束用户考虑多久，弹出对话框后用户可以一直不选。代价是界面在应答前卡住超过 3 秒时，未保存的修改会丢失；这种情况下界面本来也无法完成保存，与其让窗口关不掉、只能结束进程，不如按用户的关闭意图退出。应答之后才卡死的界面不在这一兜底范围内：正式版在 30 秒没有心跳后弹出“界面无响应”，可以选择重新加载或退出应用（未保存的修改丢失）；调试版只能通过任务管理器结束。
 
+### 多个窗口
+
+产品启用[辅助窗口](windows-and-links.md)后，每个窗口有自己的 `UnsavedProvider`、自己的登记和确认对话框，Rust 按窗口标签分别记录未保存状态和关闭确认，窗口标题的 `*` 也各自标记。`window:close-requested` 只发给要关闭的窗口，界面用 `getCurrentWebviewWindow().listen` 监听，不会收到其他窗口的请求。
+
+| 操作 | 询问 |
+| --- | --- |
+| 关闭辅助窗口 | 只询问该窗口，流程与兜底同上 |
+| 关闭主窗口 | 随主窗口关闭的辅助窗口中有未保存修改的，先在各自窗口弹出确认（同时弹出）。任一窗口选择“取消”，主窗口保持打开；全部保存或放弃并关闭后，主窗口再按自己的状态询问。没有未保存修改的辅助窗口在主窗口关闭后随之关闭 |
+| 关闭主窗口到托盘 | 不询问。主窗口只隐藏，辅助窗口保持打开、照常编辑 |
+| 托盘“退出” | 与关闭主窗口相同，但所有有未保存修改的辅助窗口（包括不随主窗口关闭的）都先在各自窗口询问；任一窗口取消则应用继续运行，之后关闭主窗口仍隐藏到托盘。全部确认后主窗口按自己的状态询问，主窗口关闭后应用退出。主窗口已关闭时只询问辅助窗口 |
+| 安装更新 | 发起安装的主窗口照常询问；其他窗口有未保存修改时 `update_install` 先让它们各自询问并关闭，任一窗口取消则不安装并返回“已取消安装更新” |
+| 删除项目 | 当前窗口照常询问；绑定该项目的其他窗口有未保存修改时 `projects_delete` 返回错误并切到那个窗口 |
+| 切换项目、离开页面 | 只影响发起的窗口。绑定项目的辅助窗口不跟随主窗口切换项目 |
+
+Rust 侧的 `Unsaved::ensure_saved()` 在任一窗口有未保存修改时拒绝；要退出应用的操作用 `Unsaved::confirm_auxiliaries(app).await` 让有未保存修改的辅助窗口各自询问，全部确认返回 `true`（这些窗口已关闭），任一取消返回 `false`。决策集中在 [unsaved.rs](../src-tauri/src/unsaved.rs) 的 `decide`，单元测试覆盖隐藏、汇总询问、托盘退出、取消与安装更新的等待。
+
 ### 离开页面
 
 页面组件把草稿放在自己的状态里时，跳转到别的模块会卸载组件、丢失草稿，所以默认在路由路径变化前询问。这依赖数据路由的 `useBlocker`，因此应用使用 `createHashRouter` + `RouterProvider`，页面路由仍写在 `Shell` 的 `<Routes>` 中。
@@ -85,7 +101,7 @@ useUnsavedChanges(`recipe:${projectId}`, draft.dirty, {
 
 ### Rust 侧发起的操作
 
-Rust 无法同步等待界面的确认。今后若在 MCP 工具、命令行参数或其他 Rust 代码中加入会替换当前项目或丢弃界面状态的操作，先调用 `Unsaved::ensure_saved()`：界面有未保存修改时返回错误，操作拒绝执行并把原因返回给调用方，由用户在应用中保存或放弃后再试。
+Rust 无法同步等待界面的确认。今后若在 MCP 工具、命令行参数、[协议链接](windows-and-links.md#协议链接)或其他 Rust 代码中加入会替换当前项目或丢弃界面状态的操作，先调用 `Unsaved::ensure_saved()`：界面有未保存修改时返回错误，操作拒绝执行并把原因返回给调用方，由用户在应用中保存或放弃后再试。
 
 ```rust
 fn switch_project(&self, id: String) -> Result<Text, Text> {
@@ -139,7 +155,7 @@ useShortcut("F5", refresh, { scope: "global" });
 | 名称 | 方向 | 说明 |
 | --- | --- | --- |
 | `unsaved_report { dirty }` | 界面 → Rust | 汇总状态变化时调用 |
-| `window:close-requested { request }` | Rust → 界面 | 有未保存修改时的关闭请求 |
+| `window:close-requested { request }` | Rust → 要关闭的窗口 | 有未保存修改时的关闭请求 |
 | `window_close_ack { request }` | 界面 → Rust | 应答，返回 `false` 表示请求已超时放行，界面不再询问 |
 | `window_close_resolve { request, proceed }` | 界面 → Rust | 用户的选择，`proceed` 为 `true` 时关闭窗口 |
 

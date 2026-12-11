@@ -13,6 +13,9 @@
       "pageSizeRange": "Items per page must be between {min} and {max}",
       "reportTitleLength": "The report title must be {min}–{max} characters long",
       "defaultReportTitle": "Sample report"
+    },
+    "window": {
+      "note": "Project note"
     }
   }
 }

@@ -41,9 +41,9 @@ panic 之后的表现取决于它发生的位置：
 
 ## WebView 进程故障
 
-界面运行在 WebView2 的子进程中，这些进程崩溃或卡死时 Rust 进程本身完好，但窗口会白屏或失去响应。[webview_health.rs](../src-tauri/src/webview_health.rs) 在主窗口创建后（[window_state.rs](../src-tauri/src/window_state.rs)）订阅 WebView2 的 `ProcessFailed` 事件，并用前端心跳兜底检测卡死。
+界面运行在 WebView2 的子进程中，这些进程崩溃或卡死时 Rust 进程本身完好，但窗口会白屏或失去响应。[webview_health.rs](../src-tauri/src/webview_health.rs) 在每个窗口创建后（主窗口见 [window_state.rs](../src-tauri/src/window_state.rs)，辅助窗口见 [windowing.rs](../src-tauri/src/windowing.rs)）订阅该窗口 WebView2 的 `ProcessFailed` 事件，并用前端心跳兜底检测卡死。每个窗口的恢复状态、频率限额、心跳和恢复提示各自独立，下文以主窗口为例，辅助窗口的差别见[辅助窗口](#辅助窗口)。
 
-每次故障写一条目标为 `webview` 的日志，以“WebView 进程故障：”开头，包含故障类型与原因、退出码（十进制和十六进制）、进程描述和出错模块路径（WebView2 提供时）、采取的处理，以及是否丢失了未保存的修改，写完立即刷新。用户在对话框中的选择另记一条，例如“界面多次意外退出：用户选择重新加载”。
+每次故障写一条目标为 `webview` 的日志，第一行以“WebView 进程故障：”开头写故障类型与原因，其后每项一行：窗口标签（`窗口：main`、`窗口：aux-note-1`）、退出码（十进制和十六进制）、进程描述和出错模块路径（WebView2 提供时）、采取的处理，以及是否丢失了未保存的修改，写完立即刷新。用户在对话框中的选择另记一条，例如“界面多次意外退出：用户选择重新加载”。
 
 | 故障 | 表现 | 处理 |
 | --- | --- | --- |
@@ -59,11 +59,20 @@ panic 之后的表现取决于它发生的位置：
 - **无响应时重新加载。** 卡住的渲染进程无法执行重新加载，应用结束本 WebView2 环境中的渲染进程（`ICoreWebView2Environment8::GetProcessInfos` 中类型为渲染进程的项），随后按渲染进程退出重新加载当前页面，这一次不计入频率限额。选择“等待”后 30 秒内不再询问，心跳重新计时。
 - **重启应用。** 调用 Tauri 的 `request_restart`：先正常退出（`on_exit` 照常取消后台任务），再以原启动参数启动新进程。新进程获取单实例锁时旧进程已经退出，冒烟测试覆盖了这一点。
 
+### 辅助窗口
+
+[多窗口](windows-and-links.md)的辅助窗口按同样的规则处理自己的故障，差别在于只影响该窗口：
+
+- 对话框属于该窗口；“界面多次意外退出”与“界面无响应”中的“退出应用”换成“关闭窗口”（关闭时未保存的修改已丢失）。
+- 自动重新加载和对话框里的“重新加载”都回到该窗口自己的地址（路由与参数），不回应用首页。
+- 浏览器进程由所有窗口共用。它退出时主窗口询问重启或退出，辅助窗口写入日志后关闭自己；主窗口已关闭时由辅助窗口询问。
+
 ### 心跳
 
-[recovery.tsx](../src/app/recovery.tsx) 的 `installHeartbeat` 在 [main.tsx](../src/main.tsx) 中启动：每 5 秒调用 `webview_heartbeat { visible }`，页面可见性变化时立即调用一次。Rust 的后台线程每秒检查一次，页面可见且 30 秒没有心跳时判定无响应。为了不误判：
+[recovery.tsx](../src/app/recovery.tsx) 的 `installHeartbeat` 在 [main.tsx](../src/main.tsx) 中启动，每个窗口各自运行：每 5 秒调用 `webview_heartbeat { visible }`（Rust 按调用的窗口归属），页面可见性变化时立即调用一次。Rust 的后台线程每秒检查一次，页面可见且 30 秒没有心跳时判定无响应。为了不误判：
 
 - **页面不可见**（窗口最小化等）时浏览器会节流定时器，最长每分钟才执行一次，此时不判定。重新可见时页面立即发送心跳。
+- **窗口隐藏或最小化**（例如主窗口隐藏到[托盘](tray-autostart.md)）时页面可能来不及报告自己不可见，Rust 直接查询该窗口的句柄，期间不判定，重新显示后重新计时。主窗口与辅助窗口各自按自己的句柄判断。
 - **页面加载中**不判定：第一次心跳之前不计时，重新加载后同样等新页面的第一次心跳。
 - **系统休眠、进程被挂起**：检查线程两次运行相隔超过 5 秒，说明系统睡眠、休眠或 Rust 进程被调试器暂停过，重新计时。
 - **前端调试器断点**：调试版可以用开发者工具在断点处暂停页面脚本，这与卡死无法区分。因此调试版的心跳超时只写日志并注明“可能停在断点上”，不弹对话框；正式版未启用 Tauri 的 `devtools` 特性，没有开发者工具，不存在这种情况。WebView2 自己上报的无响应基于用户操作得不到响应，两种构建都会询问，调试时在断点处操作页面可能触发，选择“等待”即可。
@@ -81,12 +90,11 @@ panic 之后的表现取决于它发生的位置：
 
 ### 诊断包中的故障记录
 
-完整的故障历史在日志中，搜索“WebView 进程故障”或目标 `webview` 即可。诊断包另有 `modules/webview/faults.json`，列出本次运行最近 20 条故障记录（时间、类型、原因、退出码、进程描述、出错模块、处理、是否丢失未保存修改）和 WebView2 运行时版本，重启前的记录只在日志中。记录不含页面地址、页面内容和项目数据，诊断包的收集范围不变。
+完整的故障历史在日志中，搜索“WebView 进程故障”或目标 `webview` 即可。诊断包另有 `modules/webview/faults.json`，列出本次运行最近 20 条故障记录（时间、窗口标签、类型、原因、退出码、进程描述、出错模块、处理、是否丢失未保存修改）和 WebView2 运行时版本，重启前的记录只在日志中。记录不含页面地址、页面内容和项目数据，诊断包的收集范围不变。
 
 ### 已知限制
 
-- 只接管主窗口。派生产品新增窗口时，对新窗口调用 `webview_health::attach`，并相应调整恢复提示与心跳的归属。
-- 无响应时“重新加载”按 WebView2 环境结束渲染进程，同一环境中其他 WebView 的渲染进程也会被结束。模板只有一个窗口。
+- 无响应时“重新加载”按 WebView2 环境结束渲染进程，同一环境中其他窗口的渲染进程也会被结束：它们按渲染进程退出自动重新加载（计入各自的限额），其中未保存的修改丢失。
 - 子框架（iframe）的渲染进程退出只写日志，不重新加载。
 - 自动重新加载保留路由，但页面状态（表单、草稿、滚动位置）全部丢失；崩溃前已经写盘的数据不受影响。
 - 浏览器进程退出后只能重启整个应用。WebView2 运行时本身损坏或被卸载时，重启后仍会启动失败。
@@ -295,6 +303,6 @@ pub fn diagnostics(registry: diagnostics::Registry, app: &AppHandle) -> diagnost
 
 ## 验证
 
-[diagnostics/tests.rs](../src-tauri/src/diagnostics/tests.rs) 在临时数据目录中放入带标记的授权存储、项目 `portable/` 与 `local/` 文件、项目名称和描述、设置中的凭据字段，导出后检查 zip 中没有任何标记，并覆盖日志上限与截断标注、模块追加与失败隔离、保存位置校验。[crash.rs](../src-tauri/src/crash.rs) 的测试检查 panic 写入日志文件、启动失败对话框文字、前端错误的限长与限频。[webview_health.rs](../src-tauri/src/webview_health.rs) 的测试覆盖故障类型映射、重新加载的频率限制、询问与选择的状态变化、心跳超时判定（不可见、加载中、挂起后重新计时）。前端测试见 [diagnostics.test.tsx](../tests/diagnostics.test.tsx) 与 [recovery.test.tsx](../tests/recovery.test.tsx)。真实窗口中的崩溃、限额、运行环境退出与重启由[冒烟测试](testing.md#当前用例)覆盖。
+[diagnostics/tests.rs](../src-tauri/src/diagnostics/tests.rs) 在临时数据目录中放入带标记的授权存储、项目 `portable/` 与 `local/` 文件、项目名称和描述、设置中的凭据字段，导出后检查 zip 中没有任何标记，并覆盖日志上限与截断标注、模块追加与失败隔离、保存位置校验。[crash.rs](../src-tauri/src/crash.rs) 的测试检查 panic 写入日志文件、启动失败对话框文字、前端错误的限长与限频。[webview_health.rs](../src-tauri/src/webview_health.rs) 的测试覆盖故障类型映射、重新加载的频率限制、询问与选择的状态变化、心跳超时判定（不可见、窗口隐藏、加载中、挂起后重新计时）与辅助窗口的选项和文案。前端测试见 [diagnostics.test.tsx](../tests/diagnostics.test.tsx) 与 [recovery.test.tsx](../tests/recovery.test.tsx)。真实窗口中的崩溃、限额、运行环境退出与重启由[冒烟测试](testing.md#当前用例)覆盖。
 
 回传部分：[upload_tests.rs](../src-tauri/src/diagnostics/upload_tests.rs) 用本机 HTTP 测试服务器检查请求格式与元数据（含 SHA-256 与 zip 内容）、回执解析、`5xx` 重试与不变的 `Idempotency-Key`、`4xx` 不重试、超时与有限次数、失败保留本地包和只保留最近几个、取消时删除、超限时缩减日志、未配置与配置有误时拒绝、安装编号的生成与修复；[session.rs](../src-tauri/src/diagnostics/session.rs) 的测试覆盖运行标记的正常退出、异常退出、运行中 panic 与标记损坏。前端测试 [diagnostics-upload.test.tsx](../tests/diagnostics-upload.test.tsx) 覆盖未配置时不显示入口、确认框列出内容后才发送、进度与回执、失败原因、取消、自动发送开关与异常退出提示。

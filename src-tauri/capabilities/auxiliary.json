@@ -1,0 +1,13 @@
+{
+  "identifier": "auxiliary-windows",
+  "description": "辅助窗口：只开放事件、窗口状态读取和标题栏按钮所需的权限",
+  "windows": ["aux-*"],
+  "permissions": [
+    "core:event:default",
+    "core:window:default",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging"
+  ]
+}

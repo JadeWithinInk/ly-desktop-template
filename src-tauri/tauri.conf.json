@@ -29,7 +29,10 @@
     }
   },
   "plugins": {
-    "updater": { "pubkey": "" }
+    "updater": { "pubkey": "" },
+    "deep-link": {
+      "desktop": { "schemes": ["com.liangyur.lydesktoptemplate"] }
+    }
   },
   "bundle": {
     "active": true,

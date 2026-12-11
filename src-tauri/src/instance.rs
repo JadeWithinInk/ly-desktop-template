@@ -261,6 +261,9 @@ where
 async fn launched(app: AppHandle, launch: Launch) -> bool {
     tracing::info!(args = ?launch.args, cwd = %launch.cwd.display(), "收到重复启动，切换到已打开的窗口");
     crate::projects::receive_packages(&app, &launch.args, &launch.cwd);
+    if let Err(e) = crate::windowing::reopen_main(&app) {
+        tracing::warn!(reason = %e, "无法重新打开主窗口");
+    }
     let (done, activated) = tokio::sync::oneshot::channel();
     let handle = app.clone();
     let queued = app.run_on_main_thread(move || {
@@ -270,11 +273,14 @@ async fn launched(app: AppHandle, launch: Launch) -> bool {
         tracing::warn!(reason = %e, "无法切换到已打开的窗口");
         return false;
     }
-    matches!(timeout(ACTIVATE_TIMEOUT, activated).await, Ok(Ok(true)))
+    let activated = matches!(timeout(ACTIVATE_TIMEOUT, activated).await, Ok(Ok(true)));
+    // 在主窗口切到前台之后处理，链接打开的辅助窗口留在最前
+    crate::links::receive(&app, &launch.args);
+    activated
 }
 
 fn activate(app: &AppHandle) -> bool {
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = app.get_webview_window(crate::window_state::MAIN) else {
         return false;
     };
     let result = window

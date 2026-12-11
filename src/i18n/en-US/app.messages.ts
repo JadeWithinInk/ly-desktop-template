@@ -71,6 +71,15 @@ export const app = {
     maximize: "Maximize",
     restore: "Restore",
     close: "Close window",
+    openInNewWindow: "Open in new window",
+    openFailed: "Couldn't open the window: {error}",
+    projectGone:
+      "The project this window was opened for has been deleted or can't be opened. You can close this window.",
+    unknown: "This window's page doesn't exist. You can close this window.",
+  },
+  links: {
+    failed: "Couldn't open the link: {error}",
+    unknownPage: "The link points to a page that doesn't exist: {path}",
   },
   nav: {
     label: "App navigation",

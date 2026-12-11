@@ -13,6 +13,9 @@
       "pageSizeRange": "每页条数范围为 {min}–{max}",
       "reportTitleLength": "报告标题须为 {min}–{max} 个字符",
       "defaultReportTitle": "示例报告"
+    },
+    "window": {
+      "note": "项目备注"
     }
   }
 }

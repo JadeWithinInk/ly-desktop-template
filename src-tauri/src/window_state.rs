@@ -1,25 +1,29 @@
-use crate::i18n::text;
+use crate::i18n::{Text, text};
 use crate::projects::atomic_file;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    collections::BTreeMap,
     error::Error,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 use tauri::{
-    AppHandle, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow, WebviewWindowBuilder,
-    WindowEvent,
+    AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent, utils::config::WindowConfig,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsZoomed};
 
-const LABEL: &str = "main";
+pub const MAIN: &str = "main";
 const FILE: &str = "window-state.json";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
+const LEGACY_VERSION: u32 = 1;
+const MAX_ENTRIES: usize = 64;
 const SPAN: u32 = 100_000;
 const SLACK: f64 = 16.0;
+const CASCADE: f64 = 32.0;
 pub const BROWSER_ARGS_VARIABLE: &str = "LY_DESKTOP_BROWSER_ARGS";
 // 与 wry 在未指定浏览器参数时使用的默认值保持一致
 const DEFAULT_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
@@ -114,7 +118,6 @@ pub struct MinSize {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Saved {
-    pub version: u32,
     pub x: i32,
     pub y: i32,
     pub width: u32,
@@ -132,6 +135,39 @@ impl Saved {
             height: self.height,
         }
     }
+
+    fn plausible(&self) -> bool {
+        self.scale.is_finite()
+            && (0.25..=16.0).contains(&self.scale)
+            && (1..=SPAN).contains(&self.width)
+            && (1..=SPAN).contains(&self.height)
+            && self.x.unsigned_abs() <= SPAN
+            && self.y.unsigned_abs() <= SPAN
+    }
+
+    /// 同类窗口已打开时，新窗口按序号错开，避免完全重叠。
+    fn cascaded(self, step: u32) -> Self {
+        let offset = (CASCADE * self.scale * step as f64).round() as i32;
+        Self {
+            x: self.x.saturating_add(offset),
+            y: self.y.saturating_add(offset),
+            ..self
+        }
+    }
+}
+
+/// 窗口状态的键：主窗口为 `main`，辅助窗口为窗口类型名。
+pub fn valid_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && key.len() <= 32
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+#[derive(Serialize)]
+struct Document<'a> {
+    version: u32,
+    windows: &'a BTreeMap<String, Saved>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -141,26 +177,48 @@ pub struct Placement {
     pub maximized: bool,
 }
 
-pub fn parse(bytes: &[u8]) -> Result<Saved, String> {
-    // i18n-exempt 只写入日志，不显示给用户
+/// 读取 `window-state.json`。版本 1 只记录主窗口，读入后视为 `main` 一项；
+/// 版本 2 按键记录各类窗口，无效的单项丢弃并写入日志，其余照常恢复。
+// i18n-exempt 解析失败的原因只写入日志，不显示给用户
+pub fn parse(bytes: &[u8]) -> Result<BTreeMap<String, Saved>, String> {
     let value: Value = serde_json::from_slice(bytes).map_err(|e| format!("内容无效：{e}"))?;
+    let entry = |value: Value| -> Result<Saved, String> {
+        let saved: Saved = serde_json::from_value(value).map_err(|e| format!("内容无效：{e}"))?;
+        if saved.plausible() {
+            Ok(saved)
+        } else {
+            Err("位置、尺寸或缩放超出范围".into())
+        }
+    };
     match value.get("version").and_then(Value::as_u64) {
-        Some(version) if version == VERSION as u64 => {}
-        Some(version) => return Err(format!("不认识的版本 {version}")), // i18n-exempt 只写入日志
-        None => return Err("缺少版本字段".into()),                      // i18n-exempt 只写入日志
-    }
-    // i18n-exempt 只写入日志，不显示给用户
-    let saved: Saved = serde_json::from_value(value).map_err(|e| format!("内容无效：{e}"))?;
-    let plausible = saved.scale.is_finite()
-        && (0.25..=16.0).contains(&saved.scale)
-        && (1..=SPAN).contains(&saved.width)
-        && (1..=SPAN).contains(&saved.height)
-        && saved.x.unsigned_abs() <= SPAN
-        && saved.y.unsigned_abs() <= SPAN;
-    if plausible {
-        Ok(saved)
-    } else {
-        Err("位置、尺寸或缩放超出范围".into()) // i18n-exempt 只写入日志
+        Some(version) if version == LEGACY_VERSION as u64 => {
+            Ok(BTreeMap::from([(MAIN.to_owned(), entry(value)?)]))
+        }
+        Some(version) if version == VERSION as u64 => {
+            let Some(Value::Object(windows)) = value.get("windows").cloned() else {
+                return Err("缺少 windows 字段".into());
+            };
+            let mut entries = BTreeMap::new();
+            for (key, value) in windows {
+                if entries.len() == MAX_ENTRIES {
+                    tracing::warn!("窗口状态超过 {MAX_ENTRIES} 项，其余忽略");
+                    break;
+                }
+                if !valid_key(&key) {
+                    tracing::warn!(key = ?key, "窗口状态的键无效，已忽略");
+                    continue;
+                }
+                match entry(value) {
+                    Ok(saved) => {
+                        entries.insert(key, saved);
+                    }
+                    Err(reason) => tracing::warn!(key, %reason, "窗口状态无效，该窗口使用默认位置"),
+                }
+            }
+            Ok(entries)
+        }
+        Some(version) => Err(format!("不认识的版本 {version}")),
+        None => Err("缺少版本字段".into()),
     }
 }
 
@@ -206,24 +264,87 @@ fn visible(rect: &Rect, displays: &[Display], scale: f64) -> bool {
     covered >= core.area()
 }
 
-/// `hidden` 为真时只创建不显示（开机自启动且选择了启动时最小化到托盘）。
-pub fn open(app: &AppHandle, root: &Path, hidden: bool) -> Result<(), Box<dyn Error>> {
-    let mut config = app
-        .config()
+/// 各窗口的位置记忆，启动时从 `window-state.json` 读入，窗口关闭时整体写回。
+#[derive(Clone)]
+pub struct WindowStates(Arc<States>);
+
+struct States {
+    path: PathBuf,
+    entries: Mutex<BTreeMap<String, Saved>>,
+}
+
+impl WindowStates {
+    pub fn load(root: &Path) -> Self {
+        let path = root.join(FILE);
+        let entries = load(&path).unwrap_or_default();
+        Self(Arc::new(States {
+            path,
+            entries: Mutex::new(entries),
+        }))
+    }
+
+    fn entries(&self) -> MutexGuard<'_, BTreeMap<String, Saved>> {
+        self.0
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn get(&self, key: &str) -> Option<Saved> {
+        self.entries().get(key).copied()
+    }
+
+    fn record(&self, key: &str, saved: Saved) {
+        self.entries().insert(key.to_owned(), saved);
+    }
+
+    fn persist(&self) {
+        let entries = self.entries().clone();
+        if let Err(e) = write(&self.0.path, &entries) {
+            tracing::warn!(file = %self.0.path.display(), reason = %e, "无法保存窗口状态");
+        }
+    }
+}
+
+pub fn main_config(app: &AppHandle) -> Result<WindowConfig, Text> {
+    app.config()
         .app
         .windows
         .iter()
-        .find(|w| w.label == LABEL)
+        .find(|w| w.label == MAIN)
         .cloned()
-        .ok_or_else(|| text!("window.mainMissing"))?;
-    let path = root.join(FILE);
+        .ok_or_else(|| text!("window.mainMissing"))
+}
+
+/// 登记窗口状态并以隐藏状态创建主窗口，放到记忆的位置后再显示。
+/// `hidden` 为真时只创建不显示（开机自启动且选择了启动时最小化到托盘），只影响主窗口。
+pub fn open(app: &AppHandle, root: &Path, hidden: bool) -> Result<(), Box<dyn Error>> {
+    app.manage(WindowStates::load(root));
+    let mut config = main_config(app)?;
+    config.visible &= !hidden;
+    let window = build(app, config, MAIN, 0)?;
+    crate::webview_health::attach(&window, crate::webview_health::Role::Main);
+    Ok(())
+}
+
+/// 按配置创建窗口并恢复 `key` 记忆的位置与尺寸；`cascade` 为同类窗口已打开的数量。
+/// 所有窗口共用主窗口的浏览器参数，WebView2 要求同一数据目录内的环境参数一致。
+pub fn build(
+    app: &AppHandle,
+    mut config: WindowConfig,
+    key: &str,
+    cascade: u32,
+) -> Result<WebviewWindow, Box<dyn Error>> {
+    let states = app.state::<WindowStates>().inner().clone();
     let min = MinSize {
         width: config.min_width.unwrap_or(0.0),
         height: config.min_height.unwrap_or(0.0),
     };
-    let placement = load(&path).and_then(|saved| place(&saved, &displays(app), min));
-    let show = config.visible && !hidden;
-    config.visible = show;
+    let placement = states
+        .get(key)
+        .map(|saved| saved.cascaded(cascade))
+        .and_then(|saved| place(&saved, &displays(app), min));
+    let show = config.visible;
     if placement.is_some() {
         config.visible = false;
         config.center = false;
@@ -236,7 +357,6 @@ pub fn open(app: &AppHandle, root: &Path, hidden: bool) -> Result<(), Box<dyn Er
         config.additional_browser_args = Some(args);
     }
     let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
-    crate::webview_health::attach(&window);
     let initial = match placement {
         Some(placement) => {
             apply(&window, placement);
@@ -244,7 +364,6 @@ pub fn open(app: &AppHandle, root: &Path, hidden: bool) -> Result<(), Box<dyn Er
                 window.show()?;
             }
             Some(Saved {
-                version: VERSION,
                 x: placement.rect.x,
                 y: placement.rect.y,
                 width: placement.rect.width,
@@ -255,8 +374,8 @@ pub fn open(app: &AppHandle, root: &Path, hidden: bool) -> Result<(), Box<dyn Er
         }
         None => observe(&window, None),
     };
-    track(window, path, initial);
-    Ok(())
+    track(window.clone(), states, key.to_owned(), initial);
+    Ok(window)
 }
 
 fn apply(window: &WebviewWindow, placement: Placement) {
@@ -283,8 +402,8 @@ fn apply(window: &WebviewWindow, placement: Placement) {
     }
 }
 
-fn track(window: WebviewWindow, path: PathBuf, initial: Option<Saved>) {
-    let state = Arc::new(Mutex::new(initial));
+fn track(window: WebviewWindow, states: WindowStates, key: String, initial: Option<Saved>) {
+    let last = Arc::new(Mutex::new(initial));
     let handle = window.clone();
     window.on_window_event(move |event| {
         if !matches!(
@@ -296,12 +415,13 @@ fn track(window: WebviewWindow, path: PathBuf, initial: Option<Saved>) {
         ) {
             return;
         }
-        let mut last = state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
         *last = observe(&handle, *last);
-        if let (WindowEvent::CloseRequested { .. }, Some(saved)) = (event, *last)
-            && let Err(e) = write(&path, &saved)
-        {
-            tracing::warn!(file = %path.display(), reason = %e, "无法保存窗口状态");
+        if let Some(saved) = *last {
+            states.record(&key, saved);
+        }
+        if matches!(event, WindowEvent::CloseRequested { .. }) && last.is_some() {
+            states.persist();
         }
     });
 }
@@ -320,7 +440,6 @@ fn observe(window: &WebviewWindow, last: Option<Saved>) -> Option<Saved> {
             let size = window.inner_size().ok()?;
             let scale = window.scale_factor().ok()?;
             Some(Saved {
-                version: VERSION,
                 x: position.x,
                 y: position.y,
                 width: size.width,
@@ -364,7 +483,7 @@ fn display(monitor: &Monitor, primary: Option<&Monitor>) -> Display {
     }
 }
 
-fn load(path: &Path) -> Option<Saved> {
+fn load(path: &Path) -> Option<BTreeMap<String, Saved>> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
@@ -380,9 +499,15 @@ fn load(path: &Path) -> Option<Saved> {
         .ok()
 }
 
-fn write(path: &Path, saved: &Saved) -> io::Result<()> {
+fn write(path: &Path, windows: &BTreeMap<String, Saved>) -> io::Result<()> {
     atomic_file(path, |file| {
-        serde_json::to_writer_pretty(&mut *file, saved)?;
+        serde_json::to_writer_pretty(
+            &mut *file,
+            &Document {
+                version: VERSION,
+                windows,
+            },
+        )?;
         file.write_all(b"\n")
     })
 }
@@ -416,7 +541,6 @@ mod tests {
 
     fn saved(x: i32, y: i32, width: u32, height: u32, scale: f64, maximized: bool) -> Saved {
         Saved {
-            version: VERSION,
             x,
             y,
             width,
@@ -590,20 +714,43 @@ mod tests {
         assert_eq!(place(&state, &[], MIN), None);
     }
 
+    fn main_only(saved: Saved) -> BTreeMap<String, Saved> {
+        BTreeMap::from([(MAIN.to_owned(), saved)])
+    }
+
     #[test]
-    fn parses_a_saved_state() {
+    fn version_one_is_read_as_the_main_window() {
         let bytes = br#"{"version":1,"x":-10,"y":20,"width":1216,"height":800,"scale":1.5,"maximized":true}"#;
-        assert_eq!(parse(bytes), Ok(saved(-10, 20, 1216, 800, 1.5, true)));
+        assert_eq!(
+            parse(bytes),
+            Ok(main_only(saved(-10, 20, 1216, 800, 1.5, true)))
+        );
+    }
+
+    #[test]
+    fn version_two_keeps_each_window_kind_and_drops_invalid_entries() {
+        let bytes = br#"{"version":2,"windows":{
+            "main":{"x":0,"y":0,"width":1216,"height":800,"scale":1,"maximized":false},
+            "note":{"x":40,"y":60,"width":560,"height":480,"scale":1.25,"maximized":false},
+            "broken":{"x":0,"y":0,"width":0,"height":1,"scale":1,"maximized":false},
+            "Bad Key":{"x":0,"y":0,"width":1,"height":1,"scale":1,"maximized":false}
+        }}"#;
+        let windows = parse(bytes).unwrap();
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows["main"], saved(0, 0, 1216, 800, 1.0, false));
+        assert_eq!(windows["note"], saved(40, 60, 560, 480, 1.25, false));
     }
 
     #[test]
     fn rejects_unknown_versions_and_broken_content() {
-        let cases: [&[u8]; 6] = [
+        let cases: [&[u8]; 8] = [
+            br#"{"version":3,"windows":{}}"#,
             br#"{"version":2,"x":0,"y":0,"width":1,"height":1,"scale":1,"maximized":false}"#,
             br#"{"x":0,"y":0,"width":1,"height":1,"scale":1,"maximized":false}"#,
             br#"{"version":1,"x":0,"y":0,"width":0,"height":1,"scale":1,"maximized":false}"#,
             br#"{"version":1,"x":0,"y":0,"width":1,"height":1,"scale":0,"maximized":false}"#,
             br#"{"version":1,"x":0,"y":"a","width":1,"height":1,"scale":1,"maximized":false}"#,
+            br#"{"version":2,"windows":[]}"#,
             b"\xff\xfe not json",
         ];
         for bytes in cases {
@@ -616,11 +763,51 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
         assert_eq!(load(&path), None);
-        let state = saved(-1920, 40, 1300, 900, 1.25, true);
-        write(&path, &state).unwrap();
-        assert_eq!(load(&path), Some(state));
+        let mut windows = main_only(saved(-1920, 40, 1300, 900, 1.25, true));
+        windows.insert("note".into(), saved(10, 20, 560, 480, 1.0, false));
+        write(&path, &windows).unwrap();
+        assert_eq!(load(&path), Some(windows));
         let leftovers = fs::read_dir(dir.path()).unwrap().count();
         assert_eq!(leftovers, 1);
+    }
+
+    #[test]
+    fn a_legacy_file_is_migrated_on_the_next_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        fs::write(
+            &path,
+            br#"{"version":1,"x":5,"y":6,"width":1216,"height":800,"scale":1,"maximized":false}"#,
+        )
+        .unwrap();
+        let states = WindowStates::load(dir.path());
+        assert_eq!(states.get(MAIN), Some(saved(5, 6, 1216, 800, 1.0, false)));
+        states.record("note", saved(1, 2, 560, 480, 1.0, false));
+        states.persist();
+        let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(written["version"], 2);
+        assert_eq!(written["windows"]["main"]["x"], 5);
+        assert_eq!(written["windows"]["note"]["width"], 560);
+    }
+
+    #[test]
+    fn later_windows_of_the_same_kind_are_cascaded() {
+        let first = saved(100, 100, 560, 480, 1.5, false);
+        assert_eq!(first.cascaded(0), first);
+        assert_eq!(first.cascaded(2), saved(196, 196, 560, 480, 1.5, false));
+        let displays = [screen(0, 0, 1920, 1080, 1.5, true)];
+        let far = saved(1500, 700, 560, 480, 1.5, false).cascaded(3);
+        assert!(visible(&placed(&far, &displays).rect, &displays, 1.5));
+    }
+
+    #[test]
+    fn keys_are_lowercase_names() {
+        for key in ["main", "note", "note-2", "a"] {
+            assert!(valid_key(key), "{key}");
+        }
+        for key in ["", "Note", "2note", "note window", "../x", &"a".repeat(33)] {
+            assert!(!valid_key(key), "{key}");
+        }
     }
 
     #[test]
@@ -631,5 +818,6 @@ mod tests {
         assert_eq!(load(&path), None);
         fs::write(&path, br#"{"version":99}"#).unwrap();
         assert_eq!(load(&path), None);
+        assert_eq!(WindowStates::load(dir.path()).get(MAIN), None);
     }
 }

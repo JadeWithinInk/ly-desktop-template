@@ -187,7 +187,8 @@
     "downloadHttpsRequired": "更新包下载地址必须使用 HTTPS",
     "checkFirst": "请先检查可用更新",
     "versionChanged": "可用版本已变更，请重新检查并确认安装",
-    "installFailed": "安装更新失败：{error}"
+    "installFailed": "安装更新失败：{error}",
+    "unsavedCancelled": "其他窗口中的未保存修改没有放弃，已取消安装更新"
   },
   "diagnostics": {
     "contents": {
@@ -285,11 +286,13 @@
   "webview": {
     "crashed": {
       "title": "界面多次意外退出",
-      "body": "界面在 {seconds} 秒内意外退出超过 {times} 次，已停止自动重新加载。界面中未保存的修改已丢失。\n\n可以再次重新加载，或退出应用。详细信息已写入日志。"
+      "body": "界面在 {seconds} 秒内意外退出超过 {times} 次，已停止自动重新加载。界面中未保存的修改已丢失。\n\n可以再次重新加载，或退出应用。详细信息已写入日志。",
+      "auxiliaryBody": "界面在 {seconds} 秒内意外退出超过 {times} 次，已停止自动重新加载。此窗口中未保存的修改已丢失。\n\n可以再次重新加载，或关闭此窗口。详细信息已写入日志。"
     },
     "unresponsive": {
       "title": "界面无响应",
-      "body": "界面长时间没有响应。\n\n可以继续等待；也可以重新加载界面，界面中未保存的修改将丢失。"
+      "body": "界面长时间没有响应。\n\n可以继续等待；也可以重新加载界面，界面中未保存的修改将丢失。",
+      "auxiliaryBody": "此窗口的界面长时间没有响应。\n\n可以继续等待；也可以重新加载界面或关闭此窗口，此窗口中未保存的修改将丢失。"
     },
     "browserGone": {
       "title": "界面运行环境已退出",
@@ -299,7 +302,8 @@
       "reload": "重新加载",
       "wait": "等待",
       "restart": "重启应用",
-      "exit": "退出应用"
+      "exit": "退出应用",
+      "close": "关闭窗口"
     }
   },
   "crash": {
@@ -319,7 +323,32 @@
     "mainMissing": "缺少主窗口配置"
   },
   "commands": {
-    "duplicated": "命令重复注册：{names}"
+    "duplicated": "命令重复注册：{names}",
+    "denied": "窗口 {window} 不能调用命令 {command}"
+  },
+  "links": {
+    "schemeInvalid": "tauri.conf.json 的 plugins.deep-link 中的 scheme 无效：{scheme}",
+    "actionInvalid": "协议链接动作名无效：{name}",
+    "paramInvalid": "协议链接动作 {action} 的参数名无效：{name}",
+    "actionDuplicated": "协议链接动作重复登记：{name}"
+  },
+  "windowing": {
+    "kindInvalid": "窗口类型名须为小写字母开头的字母、数字或连字符，最长 24 字符，且不能是 main：{name}",
+    "routeInvalid": "窗口 {name} 的路由须以 / 开头，由小写字母、数字、/、-、_ 组成：{route}",
+    "titleInvalid": "窗口 {name} 的标题须为 1–100 个字符",
+    "sizeInvalid": "窗口 {name} 的尺寸无效",
+    "commandInvalid": "窗口 {name} 声明的命令名无效：{command}",
+    "tooManyParams": "窗口参数最多 {max} 个",
+    "paramNameInvalid": "窗口参数名无效：{name}",
+    "paramValueInvalid": "窗口参数 {name} 的值无效",
+    "kindDuplicated": "窗口类型重复登记：{name}",
+    "kindUnknown": "没有登记窗口类型 {kind}",
+    "projectRequired": "窗口 {name} 需要项目参数",
+    "projectMissing": "项目不存在或已删除",
+    "tooMany": "最多同时打开 {max} 个辅助窗口",
+    "createFailed": "窗口创建失败：{error}",
+    "projectUnsaved": "该项目在其他窗口中有未保存的修改，请先在该窗口中保存或关闭后再删除",
+    "titleWithProject": "{title} - {project}"
   },
   "tray": {
     "configInvalid": "托盘与开机自启动配置 tray-autostart.json 格式无效：{error}",

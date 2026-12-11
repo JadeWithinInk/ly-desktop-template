@@ -10,7 +10,7 @@ use tauri::{
 };
 
 const TRAY: &str = "main";
-const MAIN: &str = "main";
+const MAIN: &str = crate::window_state::MAIN;
 const SHOW: &str = "tray:show";
 const QUIT: &str = "tray:quit";
 /// 调试版可用此环境变量临时开启能力（如 `tray,autostart`），冒烟测试据此在不改产品配置的情况下覆盖托盘。
@@ -51,8 +51,10 @@ impl Features {
 pub enum Close {
     /// 隐藏到托盘；`hint` 为真时提示用户应用仍在运行。
     Hide { hint: bool },
-    /// 按原流程关闭：有未保存的修改时先询问，随后退出应用。
+    /// 按原流程关闭：有未保存的修改时先询问，随后关闭主窗口。
     Proceed,
+    /// 托盘“退出”：所有窗口（含辅助窗口）有未保存的修改时先询问，全部确认后退出应用。
+    Quit,
 }
 
 /// 主窗口关闭按钮的去向。托盘“退出”经同一关闭流程，因此会询问未保存的修改。
@@ -65,13 +67,19 @@ pub struct Closing {
 
 impl Closing {
     pub fn request(&mut self) -> Close {
-        if self.hide && !self.quitting {
+        if self.quitting {
+            Close::Quit
+        } else if self.hide {
             Close::Hide {
                 hint: !std::mem::replace(&mut self.hinted, true),
             }
         } else {
             Close::Proceed
         }
+    }
+
+    pub fn quitting(&self) -> bool {
+        self.quitting
     }
 
     pub fn set_hide(&mut self, hide: bool) {
@@ -309,22 +317,40 @@ pub fn reveal(window: &WebviewWindow) {
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN) {
         reveal(&window);
+        return;
     }
+    // 主窗口已关闭、仍有不随主窗口关闭的辅助窗口时重新打开；创建窗口不能在托盘事件的主线程回调中同步进行
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = crate::windowing::reopen_main(&app) {
+            tracing::warn!(reason = %e, "无法重新打开主窗口");
+        }
+    });
 }
 
+/// 托盘“退出”：主窗口经关闭流程，先让所有有未保存修改的辅助窗口询问，再询问主窗口，全部确认后退出；
+/// 任一窗口取消则应用继续运行。主窗口已关闭时只询问辅助窗口。
 fn quit(app: &AppHandle) {
     tracing::info!("从托盘菜单退出");
-    let Some(window) = app.get_webview_window(MAIN) else {
+    let Some(unsaved) = app.try_state::<crate::unsaved::Unsaved>() else {
         app.exit(0);
         return;
     };
     if let Some(tray) = app.try_state::<Tray>() {
         tray.closing().quit();
     }
-    if app
-        .try_state::<crate::unsaved::Unsaved>()
-        .is_some_and(|unsaved| unsaved.dirty())
-    {
+    let Some(window) = app.get_webview_window(MAIN) else {
+        let (app, unsaved) = (app.clone(), unsaved.inner().clone());
+        tauri::async_runtime::spawn(async move {
+            if unsaved.confirm_auxiliaries(&app).await {
+                app.exit(0);
+            } else if let Some(tray) = app.try_state::<Tray>() {
+                tray.closing().stay();
+            }
+        });
+        return;
+    };
+    if unsaved.dirty_window(MAIN) {
         reveal(&window);
     }
     if let Err(e) = window.close() {
@@ -493,12 +519,8 @@ mod tests {
         assert_eq!(closing.request(), Close::Hide { hint: true });
         assert_eq!(closing.request(), Close::Hide { hint: false });
         closing.quit();
-        assert_eq!(closing.request(), Close::Proceed);
-        assert_eq!(
-            closing.request(),
-            Close::Proceed,
-            "退出确认期间再次关闭不隐藏"
-        );
+        assert_eq!(closing.request(), Close::Quit);
+        assert_eq!(closing.request(), Close::Quit, "退出确认期间再次关闭不隐藏");
         closing.stay();
         assert_eq!(closing.request(), Close::Hide { hint: false });
     }

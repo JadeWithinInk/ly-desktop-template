@@ -15,7 +15,7 @@ pnpm dev
 
 同一数据目录只运行一个桌面实例。再次启动时，已打开的窗口恢复并切到前台，新进程把启动参数交给它后安静退出。参数由 [instance.rs](src-tauri/src/instance.rs) 的 `launched` 接收，其中的项目包按[文件关联规则](docs/projects.md#项目包文件关联)导入，其他参数写入日志后忽略。已运行的实例 10 秒内没有响应时（例如它在另一个 Windows 会话中运行或已卡死），仍提示数据目录被占用。
 
-主窗口关闭时，位置、大小和最大化状态写入数据目录的 `window-state.json`，调试版与正式版各自记忆。下次启动时，Rust 端先以隐藏状态创建窗口，放到保存的位置并设好尺寸和最大化后立即显示，不会先出现在默认位置，也不等待前端加载。保存时所在的显示器已断开时，窗口回到主显示器居中；分辨率或缩放变化使窗口超出屏幕时，尺寸按缩放换算后收回可见区域，且不小于配置的最小尺寸。最小化不会被记住；文件损坏或版本无法识别时使用默认位置并写入日志。实现见 [window_state.rs](src-tauri/src/window_state.rs)，因此 `tauri.conf.json` 中主窗口设为 `create: false`，由它创建。
+主窗口关闭时，位置、大小和最大化状态写入数据目录的 `window-state.json`（启用[辅助窗口](docs/windows-and-links.md#窗口状态)后每种窗口各记一份，旧格式在下次保存时自动迁移），调试版与正式版各自记忆。下次启动时，Rust 端先以隐藏状态创建窗口，放到保存的位置并设好尺寸和最大化后立即显示，不会先出现在默认位置，也不等待前端加载。保存时所在的显示器已断开时，窗口回到主显示器居中；分辨率或缩放变化使窗口超出屏幕时，尺寸按缩放换算后收回可见区域，且不小于配置的最小尺寸。最小化不会被记住；文件损坏或版本无法识别时使用默认位置并写入日志。实现见 [window_state.rs](src-tauri/src/window_state.rs)，因此 `tauri.conf.json` 中主窗口设为 `create: false`，由它创建。
 
 ## 验证与打包
 
@@ -58,6 +58,7 @@ Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust
 - [应用设置与迁移](docs/settings.md)。业务模块注册自己的类型化设置：应用级设置保存在本机，项目级设置保存在项目内并随项目复制、导出和导入；旧版本逐级迁移，损坏时只恢复受影响的模块并保留备份。
 - [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目上下文读写随项目迁移的资源和仅限本机的数据，写法见 [example_note.rs](src-tauri/src/product/example_note.rs)。
 - [未保存修改、撤销重做与快捷键](docs/editing.md)。编辑类模块登记未保存的修改，关窗、切换或删除当前项目、安装更新、离开页面前统一询问保存；提供按项目隔离的撤销栈和集中注册的快捷键，写法见 [ExamplePage.tsx](src/product/ExamplePage.tsx) 的项目备注。
+- [多窗口与协议链接](docs/windows-and-links.md)。默认关闭。产品可登记辅助窗口类型（单例、绑定项目、随主窗口关闭、各自记忆位置），未保存修改按窗口询问、关闭主窗口时汇总；也可配置自己的 URL 协议，安装包为当前用户注册，链接经严格校验后分派到 Rust 或界面处理，示例为“在新窗口中打开备注”和 `open-note` 链接。
 - [托盘与开机自启动](docs/tray-autostart.md)。产品在 [tray-autostart.json](src-tauri/tray-autostart.json) 中开启后，用户可选择关闭窗口时最小化到托盘、登录 Windows 时自动启动并隐藏到托盘；默认关闭。隐藏到托盘不询问保存也不丢修改，托盘“退出”照常询问；自启动状态以注册表实际状态为准。
 - [后台任务](docs/tasks.md)。长任务绑定启动时的项目，报告进度并支持取消，标题栏统一显示，写法见 [example_note.rs](src-tauri/src/product/example_note.rs) 的示例报告。
 - [软件授权](docs/licensing.md)。配置外部 Grantmint 服务后可激活和续期，授权状态通过非阻塞提示呈现。

@@ -58,7 +58,7 @@ impl Projects {
         }
     }
 
-    pub(super) fn revisions(&self) -> watch::Receiver<u64> {
+    pub(crate) fn revisions(&self) -> watch::Receiver<u64> {
         self.0.revisions.subscribe()
     }
 

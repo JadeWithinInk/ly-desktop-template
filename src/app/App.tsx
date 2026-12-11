@@ -15,6 +15,9 @@ import { LeavePageGuard, UnsavedProvider } from "./unsaved";
 import { ActionLink } from "./common";
 import { modules } from "../product/pages";
 import { PackageImports } from "./PackageImports";
+import { LinkHandler } from "./links";
+import { mainWindow, windowLabel } from "./windows";
+import { AuxiliaryApp } from "./AuxiliaryApp";
 import { CrashPrompt } from "../pages/DiagnosticsUpload";
 import { RecoveryNotice } from "./recovery";
 import { desktop } from "../desktop";
@@ -130,6 +133,7 @@ function Shell() {
   return (
     <Frame>
       <LeavePageGuard />
+      <LinkHandler />
       <TaskCenter />
       <div className="shell">
         <Sidebar contentRef={contentRef} />
@@ -166,7 +170,7 @@ function Router() {
   );
   return <RouterProvider router={router} />;
 }
-export default function App() {
+function MainApp() {
   const [language, setLanguage] = useState(rememberedLanguage);
   return (
     <I18nProvider locale={language === "system" ? undefined : language}>
@@ -181,4 +185,8 @@ export default function App() {
       </AppProvider>
     </I18nProvider>
   );
+}
+
+export default function App() {
+  return windowLabel() === mainWindow ? <MainApp /> : <AuxiliaryApp />;
 }

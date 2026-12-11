@@ -1,6 +1,7 @@
 import type {
   AppInfo,
   License,
+  LinkRequest,
   Mcp,
   ModuleName,
   ModuleSettings,
@@ -17,6 +18,7 @@ import type {
   UpdateChannel,
   UploadStatus,
   UpdateProgress,
+  WindowParams,
 } from "./desktop";
 import type { ProductCommands } from "./product/commands";
 
@@ -95,6 +97,11 @@ export type FrameworkCommands = {
     args: { request: number; proceed: boolean };
     result: null;
   };
+  window_open: {
+    args: { kind: string; params: WindowParams };
+    result: string;
+  };
+  links_take: { result: LinkRequest[] };
   webview_heartbeat: { args: { visible: boolean }; result: null };
   webview_recovery_take: { result: RecoveryNotice | null };
   projects_list: { result: Projects };

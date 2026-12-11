@@ -389,16 +389,25 @@ pub async fn update_install(
     expected_version: String,
     state: State<'_, Updates>,
 ) -> Result<(), Text> {
-    let mut update = {
-        let pending = state.pending.lock().await;
+    let ready = |pending: &Option<(Update, Status)>| -> Result<Update, Text> {
         let (update, _) = pending
             .as_ref()
             .ok_or_else(|| text!("updates.checkFirst"))?;
         if update.version != expected_version {
             return Err(text!("updates.versionChanged"));
         }
+        Ok(update.clone())
+    };
+    ready(&*state.pending.lock().await)?;
+    // 发起安装的主窗口已由界面询问过；其他窗口有未保存修改时先各自询问，任一取消则不安装
+    let unsaved = app.state::<crate::unsaved::Unsaved>().inner().clone();
+    if !unsaved.confirm_auxiliaries(&app).await {
+        return Err(text!("updates.unsavedCancelled"));
+    }
+    let mut update = {
+        let update = ready(&*state.pending.lock().await)?;
         publish(&app, state.install.begin(&update.version)?);
-        update.clone()
+        update
     };
     update.timeout = None;
     let root = app.state::<Instance>().root().to_path_buf();

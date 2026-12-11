@@ -1,7 +1,7 @@
 use crate::i18n::{Text, text};
 use serde::Serialize;
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
     time::{Duration, Instant},
 };
@@ -109,6 +109,13 @@ fn reason_label(reason: COREWEBVIEW2_PROCESS_FAILED_REASON) -> &'static str {
     }
 }
 
+/// 主窗口的故障处理沿用退出应用的选项；辅助窗口只影响自己，选项是关闭该窗口。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Main,
+    Auxiliary,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Prompt {
     Crashed,
@@ -125,23 +132,31 @@ impl Prompt {
         }
     }
 
-    fn text(self) -> Text {
-        match self {
-            Self::Crashed => text!(
+    fn text(self, role: Role) -> Text {
+        match (self, role) {
+            (Self::Crashed, Role::Main) => text!(
                 "webview.crashed.body",
                 seconds = RELOAD_WINDOW.as_secs(),
                 times = RELOADS_PER_WINDOW,
             ),
-            Self::Unresponsive => text!("webview.unresponsive.body"),
-            Self::BrowserGone => text!("webview.browserGone.body"),
+            (Self::Crashed, Role::Auxiliary) => text!(
+                "webview.crashed.auxiliaryBody",
+                seconds = RELOAD_WINDOW.as_secs(),
+                times = RELOADS_PER_WINDOW,
+            ),
+            (Self::Unresponsive, Role::Main) => text!("webview.unresponsive.body"),
+            (Self::Unresponsive, Role::Auxiliary) => text!("webview.unresponsive.auxiliaryBody"),
+            (Self::BrowserGone, _) => text!("webview.browserGone.body"),
         }
     }
 
-    fn choices(self) -> &'static [Choice] {
-        match self {
-            Self::Crashed => &[Choice::Reload, Choice::Exit],
-            Self::Unresponsive => &[Choice::Wait, Choice::Reload, Choice::Exit],
-            Self::BrowserGone => &[Choice::Restart, Choice::Exit],
+    fn choices(self, role: Role) -> &'static [Choice] {
+        match (self, role) {
+            (Self::Crashed, Role::Main) => &[Choice::Reload, Choice::Exit],
+            (Self::Crashed, Role::Auxiliary) => &[Choice::Reload, Choice::Close],
+            (Self::Unresponsive, Role::Main) => &[Choice::Wait, Choice::Reload, Choice::Exit],
+            (Self::Unresponsive, Role::Auxiliary) => &[Choice::Wait, Choice::Reload, Choice::Close],
+            (Self::BrowserGone, _) => &[Choice::Restart, Choice::Exit],
         }
     }
 
@@ -161,6 +176,7 @@ pub enum Choice {
     Wait,
     Restart,
     Exit,
+    Close,
 }
 
 impl Choice {
@@ -170,6 +186,7 @@ impl Choice {
             Self::Wait => text!("webview.choice.wait"),
             Self::Restart => text!("webview.choice.restart"),
             Self::Exit => text!("webview.choice.exit"),
+            Self::Close => text!("webview.choice.close"),
         }
     }
 }
@@ -189,6 +206,7 @@ enum Response {
     Terminate,
     Restart,
     Exit,
+    Close,
 }
 
 /// 恢复策略：渲染进程退出时限频自动重新加载，超限、无响应和运行环境退出时询问用户。
@@ -263,6 +281,7 @@ impl Recovery {
         match choice {
             Choice::Exit => Response::Exit,
             Choice::Restart => Response::Restart,
+            Choice::Close => Response::Close,
             _ if self.browser_gone => Response::Nothing,
             Choice::Wait => {
                 self.quiet_until = Some(now + WAIT_GRACE);
@@ -384,6 +403,7 @@ impl Fault {
 #[serde(rename_all = "camelCase")]
 struct Record {
     at: String,
+    window: String,
     kind: &'static str,
     reason: Option<&'static str>,
     exit_code: Option<i32>,
@@ -396,7 +416,7 @@ struct Record {
 static RECENT_FAULTS: Mutex<VecDeque<Record>> = Mutex::new(VecDeque::new());
 
 // i18n-exempt 处理说明只写入日志与诊断包，面向技术支持
-fn handling(failure: Failure, action: Action) -> String {
+fn handling(failure: Failure, action: Action, role: Role) -> String {
     match action {
         Action::Reload(0) => "重新加载（已按用户选择结束无响应的渲染进程）".into(),
         Action::Reload(count) => format!(
@@ -407,7 +427,10 @@ fn handling(failure: Failure, action: Action) -> String {
             "{} 秒内自动重新加载已达 {RELOADS_PER_WINDOW} 次，停止自动重新加载并询问用户",
             RELOAD_WINDOW.as_secs()
         ),
-        Action::Ask(Prompt::Unresponsive) => "询问用户等待、重新加载或退出".into(),
+        Action::Ask(Prompt::Unresponsive) => match role {
+            Role::Main => "询问用户等待、重新加载或退出".into(),
+            Role::Auxiliary => "询问用户等待、重新加载或关闭窗口".into(),
+        },
         Action::Ask(Prompt::BrowserGone) => "无法在当前窗口恢复，询问用户重启或退出".into(),
         Action::Ignore if failure.severe() => "已在处理同类故障，不重复处理".into(),
         Action::Ignore => "主页面不受影响，由 WebView2 自行恢复".into(),
@@ -420,11 +443,11 @@ fn exit_code_text(code: i32) -> String {
 }
 
 // i18n-exempt 故障记录只写入日志与诊断包，面向技术支持
-fn record(fault: &Fault, handling: String, lost_unsaved: bool) {
+fn record(window: &str, fault: &Fault, handling: String, lost_unsaved: bool) {
     let dash = || "—".to_string();
     let reason = fault.reason.map(reason_label);
     let text = format!(
-        "WebView 进程故障：{}{}\n退出码：{}\n进程：{}\n模块：{}\n处理：{handling}{}",
+        "WebView 进程故障：{}{}\n窗口：{window}\n退出码：{}\n进程：{}\n模块：{}\n处理：{handling}{}",
         fault.failure.label(),
         reason.map(|r| format!("（{r}）")).unwrap_or_default(),
         fault.exit_code.map(exit_code_text).unwrap_or_else(dash),
@@ -448,6 +471,7 @@ fn record(fault: &Fault, handling: String, lost_unsaved: bool) {
     }
     recent.push_back(Record {
         at: chrono::Local::now().to_rfc3339(),
+        window: window.to_owned(),
         kind: fault.failure.code(),
         reason,
         exit_code: fault.exit_code,
@@ -488,23 +512,52 @@ struct Status {
     notice: Option<Notice>,
 }
 
-/// 主窗口 WebView 的进程故障处理与心跳监视。
+/// 一个窗口 WebView 的进程故障处理与心跳监视。
 #[derive(Clone)]
 pub struct Health(Arc<Inner>);
 
 struct Inner {
     window: WebviewWindow,
+    role: Role,
     hwnd: Option<isize>,
     status: Mutex<Status>,
 }
 
-pub fn attach(window: &WebviewWindow) {
+/// 各窗口的故障处理，按窗口标签登记，窗口销毁时移除。
+#[derive(Default)]
+pub struct Healths(Mutex<HashMap<String, Health>>);
+
+impl Healths {
+    fn get(&self, label: &str) -> Option<Health> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(label)
+            .cloned()
+    }
+
+    fn set(&self, label: &str, health: Option<Health>) {
+        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match health {
+            Some(health) => map.insert(label.to_owned(), health),
+            None => map.remove(label),
+        };
+    }
+}
+
+pub fn attach(window: &WebviewWindow, role: Role) {
     let health = Health(Arc::new(Inner {
         window: window.clone(),
+        role,
         hwnd: window.hwnd().ok().map(|hwnd| hwnd.0 as isize),
         status: Mutex::default(),
     }));
-    window.manage(health.clone());
+    if window.try_state::<Healths>().is_none() {
+        window.manage(Healths::default());
+    }
+    window
+        .state::<Healths>()
+        .set(window.label(), Some(health.clone()));
     let subscriber = health.clone();
     let subscribed = window.with_webview(move |webview| {
         if let Err(e) = subscriber.subscribe(&webview) {
@@ -518,6 +571,8 @@ pub fn attach(window: &WebviewWindow) {
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
             closing.status().recovery.closing = true;
+            let window = closing.window();
+            window.state::<Healths>().set(window.label(), None);
         }
     });
     let watchdog = health.clone();
@@ -555,7 +610,30 @@ impl Health {
         }
     }
 
+    fn label(&self) -> &str {
+        self.window().label()
+    }
+
     fn failed(&self, fault: Fault) {
+        if self.0.role == Role::Auxiliary
+            && fault.failure == Failure::BrowserExited
+            && self
+                .window()
+                .get_webview_window(crate::window_state::MAIN)
+                .is_some()
+        {
+            let lost = self.forget_unsaved();
+            self.status().recovery.closing = true;
+            record(
+                self.label(),
+                &fault,
+                // i18n-exempt 只写入日志与诊断包
+                "运行环境退出，由主窗口询问重启或退出，关闭本窗口".into(),
+                lost,
+            );
+            self.close();
+            return;
+        }
         let action = self.status().recovery.failed(fault.failure, Instant::now());
         if action == Action::Ignore
             && matches!(
@@ -567,7 +645,12 @@ impl Health {
             return;
         }
         let lost = fault.failure.severe() && self.forget_unsaved();
-        record(&fault, handling(fault.failure, action), lost);
+        record(
+            self.label(),
+            &fault,
+            handling(fault.failure, action, self.0.role),
+            lost,
+        );
         match action {
             Action::Ignore => {}
             Action::Reload(_) => {
@@ -606,8 +689,9 @@ impl Health {
     }
 
     fn show(&self, prompt: Prompt) -> Choice {
+        let role = self.0.role;
         let choices: Vec<(Choice, String)> = prompt
-            .choices()
+            .choices(role)
             .iter()
             .map(|c| (*c, c.label().localized()))
             .collect();
@@ -619,7 +703,7 @@ impl Health {
         };
         let result = rfd::MessageDialog::new()
             .set_title(prompt.title().localized())
-            .set_description(prompt.text().localized())
+            .set_description(prompt.text(role).localized())
             .set_level(rfd::MessageLevel::Warning)
             .set_buttons(buttons)
             .set_parent(self.window())
@@ -679,14 +763,27 @@ impl Health {
                 crate::logging::flush();
                 self.window().app_handle().exit(0);
             }
+            Response::Close => {
+                self.forget_unsaved();
+                self.close();
+            }
         }
     }
 
+    fn close(&self) {
+        if let Err(e) = self.window().destroy() {
+            tracing::warn!(target: "webview", reason = %e, "无法关闭故障窗口");
+        }
+    }
+
+    /// 主窗口回到应用入口；辅助窗口的路由与参数在地址的片段中，原样保留。
     fn entry(&self) -> tauri::Result<Url> {
         let mut url = self.window().url()?;
-        url.set_fragment(None);
-        url.set_query(None);
-        url.set_path("/");
+        if self.0.role == Role::Main {
+            url.set_fragment(None);
+            url.set_query(None);
+            url.set_path("/");
+        }
         Ok(url)
     }
 
@@ -732,6 +829,7 @@ impl Health {
                 self.failed(Fault::new(Failure::Heartbeat));
             } else {
                 record(
+                    self.label(),
                     &Fault::new(Failure::Heartbeat),
                     format!(
                         // i18n-exempt 只写入日志与诊断包
@@ -805,13 +903,17 @@ fn terminate(id: u32) -> bool {
 }
 
 #[tauri::command]
-pub fn webview_heartbeat(health: State<'_, Health>, visible: bool) {
-    health.status().watchdog.beat(visible, Instant::now());
+pub fn webview_heartbeat(window: WebviewWindow, healths: State<'_, Healths>, visible: bool) {
+    if let Some(health) = healths.get(window.label()) {
+        health.status().watchdog.beat(visible, Instant::now());
+    }
 }
 
 #[tauri::command]
-pub fn webview_recovery_take(health: State<'_, Health>) -> Option<Notice> {
-    health.status().notice.take()
+pub fn webview_recovery_take(window: WebviewWindow, healths: State<'_, Healths>) -> Option<Notice> {
+    healths
+        .get(window.label())
+        .and_then(|health| health.status().notice.take())
 }
 
 #[cfg(test)]
@@ -1017,10 +1119,51 @@ mod tests {
         assert_eq!(Prompt::Crashed.dismissed(), Choice::Reload);
         assert_eq!(Prompt::Unresponsive.dismissed(), Choice::Wait);
         assert_eq!(Prompt::BrowserGone.dismissed(), Choice::Exit);
-        for prompt in [Prompt::Crashed, Prompt::Unresponsive, Prompt::BrowserGone] {
-            assert!(prompt.choices().contains(&prompt.dismissed()));
-            assert!((2..=3).contains(&prompt.choices().len()));
+        for role in [Role::Main, Role::Auxiliary] {
+            for prompt in [Prompt::Crashed, Prompt::Unresponsive, Prompt::BrowserGone] {
+                assert!(prompt.choices(role).contains(&prompt.dismissed()));
+                assert!((2..=3).contains(&prompt.choices(role).len()));
+            }
         }
+    }
+
+    #[test]
+    fn auxiliary_windows_offer_closing_the_window_instead_of_exiting() {
+        for prompt in [Prompt::Crashed, Prompt::Unresponsive] {
+            let choices = prompt.choices(Role::Auxiliary);
+            assert!(choices.contains(&Choice::Close));
+            assert!(!choices.contains(&Choice::Exit));
+            assert!(
+                prompt
+                    .text(Role::Auxiliary)
+                    .to_string()
+                    .contains("关闭此窗口")
+            );
+            assert!(!prompt.text(Role::Main).to_string().contains("关闭此窗口"));
+            assert!(
+                prompt
+                    .text(Role::Auxiliary)
+                    .render("en-US")
+                    .contains("close this window")
+            );
+        }
+        let now = Instant::now();
+        let mut recovery = Recovery::default();
+        for n in 0..=RELOADS_PER_WINDOW as u64 {
+            recovery.failed(Failure::RenderExited, at(now, n));
+        }
+        assert_eq!(
+            recovery.answered(Prompt::Crashed, Choice::Close, at(now, 9)),
+            Response::Close
+        );
+        assert_eq!(
+            handling(
+                Failure::RenderUnresponsive,
+                Action::Ask(Prompt::Unresponsive),
+                Role::Auxiliary
+            ),
+            "询问用户等待、重新加载或关闭窗口"
+        );
     }
 
     fn ticking(watchdog: &mut Watchdog, from: Instant, to_seconds: u64) -> Option<Duration> {
@@ -1150,10 +1293,11 @@ mod tests {
 
     #[test]
     fn handling_text_names_the_quota() {
-        assert!(handling(Failure::RenderExited, Action::Reload(2)).contains("第 2 次"));
-        assert!(handling(Failure::Gpu, Action::Ignore).contains("自行恢复"));
+        let main = Role::Main;
+        assert!(handling(Failure::RenderExited, Action::Reload(2), main).contains("第 2 次"));
+        assert!(handling(Failure::Gpu, Action::Ignore, main).contains("自行恢复"));
         assert!(
-            handling(Failure::RenderExited, Action::Ask(Prompt::Crashed))
+            handling(Failure::RenderExited, Action::Ask(Prompt::Crashed), main)
                 .contains("停止自动重新加载")
         );
     }

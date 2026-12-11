@@ -76,6 +76,18 @@ pub fn example_note_read(projects: State<'_, Projects>) -> Result<Option<Note>, 
     load_current(&projects).map_err(Text::from)
 }
 
+/// 读取指定项目的备注，供绑定项目的备注窗口使用。
+#[tauri::command(async)]
+pub fn example_note_load(
+    projects: State<'_, Projects>,
+    project_id: String,
+) -> Result<Note, String> {
+    projects
+        .context(&project_id)
+        .and_then(|project| load(&project))
+        .map_err(|err| err.to_string())
+}
+
 #[tauri::command(async)]
 pub fn example_note_write(
     projects: State<'_, Projects>,

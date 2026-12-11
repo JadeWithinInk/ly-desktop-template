@@ -187,7 +187,8 @@
     "downloadHttpsRequired": "The update package must be downloaded over HTTPS",
     "checkFirst": "Check for updates first",
     "versionChanged": "The available version has changed. Check again and confirm the installation.",
-    "installFailed": "Couldn't install the update: {error}"
+    "installFailed": "Couldn't install the update: {error}",
+    "unsavedCancelled": "Update not installed because another window kept its unsaved changes"
   },
   "diagnostics": {
     "contents": {
@@ -287,11 +288,13 @@
   "webview": {
     "crashed": {
       "title": "The interface keeps closing unexpectedly",
-      "body": "The interface closed unexpectedly more than {times} times within {seconds} seconds, so automatic reloading has stopped. Unsaved changes in the interface were lost.\n\nYou can reload it again or quit the app. Details were written to the log."
+      "body": "The interface closed unexpectedly more than {times} times within {seconds} seconds, so automatic reloading has stopped. Unsaved changes in the interface were lost.\n\nYou can reload it again or quit the app. Details were written to the log.",
+      "auxiliaryBody": "This window closed unexpectedly more than {times} times within {seconds} seconds, so automatic reloading has stopped. Unsaved changes in this window were lost.\n\nYou can reload it again or close this window. Details were written to the log."
     },
     "unresponsive": {
       "title": "The interface is not responding",
-      "body": "The interface has not responded for a long time.\n\nYou can keep waiting, or reload the interface and lose its unsaved changes."
+      "body": "The interface has not responded for a long time.\n\nYou can keep waiting, or reload the interface and lose its unsaved changes.",
+      "auxiliaryBody": "This window has not responded for a long time.\n\nYou can keep waiting, or reload or close this window and lose its unsaved changes."
     },
     "browserGone": {
       "title": "The interface runtime has exited",
@@ -301,7 +304,8 @@
       "reload": "Reload",
       "wait": "Wait",
       "restart": "Restart app",
-      "exit": "Quit app"
+      "exit": "Quit app",
+      "close": "Close window"
     }
   },
   "crash": {
@@ -321,7 +325,32 @@
     "mainMissing": "The main window configuration is missing"
   },
   "commands": {
-    "duplicated": "Commands registered more than once: {names}"
+    "duplicated": "Commands registered more than once: {names}",
+    "denied": "Window {window} is not allowed to call command {command}"
+  },
+  "links": {
+    "schemeInvalid": "Invalid scheme in plugins.deep-link of tauri.conf.json: {scheme}",
+    "actionInvalid": "Invalid link action name: {name}",
+    "paramInvalid": "Invalid parameter name for link action {action}: {name}",
+    "actionDuplicated": "Link action registered more than once: {name}"
+  },
+  "windowing": {
+    "kindInvalid": "A window kind name must start with a lowercase letter, contain only letters, digits or hyphens, be at most 24 characters long and not be main: {name}",
+    "routeInvalid": "The route of window {name} must start with / and contain only lowercase letters, digits, /, - and _: {route}",
+    "titleInvalid": "The title of window {name} must be 1–100 characters long",
+    "sizeInvalid": "Invalid size for window {name}",
+    "commandInvalid": "Invalid command name declared for window {name}: {command}",
+    "tooManyParams": "A window takes at most {max} parameters",
+    "paramNameInvalid": "Invalid window parameter name: {name}",
+    "paramValueInvalid": "Invalid value for window parameter {name}",
+    "kindDuplicated": "Window kind registered more than once: {name}",
+    "kindUnknown": "No window kind named {kind} is registered",
+    "projectRequired": "Window {name} requires a project parameter",
+    "projectMissing": "The project doesn't exist or has been deleted",
+    "tooMany": "At most {max} additional windows can be open at once",
+    "createFailed": "Couldn't create the window: {error}",
+    "projectUnsaved": "This project has unsaved changes in another window. Save or close that window before deleting the project.",
+    "titleWithProject": "{title} - {project}"
   },
   "tray": {
     "configInvalid": "The tray and startup configuration tray-autostart.json is invalid: {error}",

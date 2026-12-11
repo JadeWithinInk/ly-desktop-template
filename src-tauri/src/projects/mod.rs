@@ -342,6 +342,16 @@ impl Projects {
         Ok(self.state()?.clone())
     }
 
+    /// 列表中（可以打开的）项目的名称；不在列表中时为 `None`。
+    pub fn name_of(&self, id: &str) -> Option<String> {
+        let state = self.state().ok()?;
+        state
+            .projects
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.name.clone())
+    }
+
     fn stage(&self, staged: &Staging, project: &Project) -> io::Result<Vec<ModuleProblem>> {
         write_metadata(&staged.path, project, self.version())?;
         Ok(migration::prepare(&self.0.modules, &staged.path))

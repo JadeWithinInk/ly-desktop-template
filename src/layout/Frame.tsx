@@ -8,11 +8,17 @@ import { desktop, errorText } from "../desktop";
 import { useI18n } from "../i18n";
 import { TitlebarSlots } from "./TitlebarContent";
 
-export function Frame({ children }: { children: ReactNode }) {
+export function Frame({
+  children,
+  title,
+}: {
+  children: ReactNode;
+  title?: string;
+}) {
   const { info } = useApp();
   const { t } = useI18n();
   const { entries: unsaved } = useUnsaved();
-  const name = info.value?.name ?? document.title;
+  const name = title ?? info.value?.name ?? document.title;
   const { show } = useSnackbar();
   const [details, setDetails] = useState<HTMLDivElement | null>(null);
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
@@ -58,7 +64,7 @@ export function Frame({ children }: { children: ReactNode }) {
               <Text className="titlebar-name" title={name}>
                 <strong>{name}</strong>
               </Text>
-              {info.value?.version && (
+              {!title && info.value?.version && (
                 <Text variant="label" muted>
                   {info.value.version}
                 </Text>

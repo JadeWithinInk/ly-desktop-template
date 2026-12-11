@@ -27,9 +27,13 @@ const targetDir = process.env.CARGO_TARGET_DIR
   ? resolve(process.env.CARGO_TARGET_DIR)
   : join(repo, "src-tauri", "target");
 export const appPath = join(targetDir, "debug", `${cargoPackage}.exe`);
-export const appVersion: string = JSON.parse(
+const tauriConfig = JSON.parse(
   readFileSync(join(repo, "src-tauri", "tauri.conf.json"), "utf8"),
-).version;
+);
+export const appVersion: string = tauriConfig.version;
+// 协议链接的 scheme；产品删除 plugins.deep-link 时为 undefined
+export const linkScheme: string | undefined =
+  tauriConfig.plugins?.["deep-link"]?.desktop?.schemes?.[0];
 
 const DATA_DIR_VARIABLE = "LY_DESKTOP_DATA_DIR";
 const BROWSER_ARGS_VARIABLE = "LY_DESKTOP_BROWSER_ARGS";
@@ -196,8 +200,13 @@ export function childProcesses(pid: number) {
 async function connect(endpoint: string, timeout: number) {
   const browser = await chromium.connectOverCDP(endpoint);
   try {
+    // 主窗口的页面：启动参数中的协议链接可能同时打开辅助窗口，按地址片段区分
     const page = await until(
-      () => browser.contexts()[0]?.pages()[0],
+      () =>
+        browser
+          .contexts()[0]
+          ?.pages()
+          .find((p) => !p.url().includes("#/windows/")),
       timeout,
       "应用页面",
     );
@@ -238,6 +247,24 @@ export class DesktopApp {
         if (Date.now() > deadline) throw error;
       }
     }
+  }
+
+  pages() {
+    return this.browser.contexts().flatMap((c) => c.pages());
+  }
+
+  // 等待地址片段以 route 开头的辅助窗口页面出现
+  async auxiliary(route: string, timeout = STARTUP_TIMEOUT) {
+    const page = await until(
+      () =>
+        this.pages().find((p) => new URL(p.url()).hash.startsWith(`#${route}`)),
+      timeout,
+      `辅助窗口 ${route}`,
+    );
+    await page.waitForFunction(() => "__TAURI_INTERNALS__" in window, null, {
+      timeout,
+    });
+    return page;
   }
 
   async disconnect() {
@@ -399,8 +426,8 @@ export class Workspace {
     this.adopted.push(pid);
   }
 
-  start() {
-    const child = spawn(appPath, [], {
+  start(args: string[] = []) {
+    const child = spawn(appPath, args, {
       env: this.env(false),
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -411,8 +438,8 @@ export class Workspace {
     return { child, output };
   }
 
-  async launchAgain(timeout = EXIT_TIMEOUT) {
-    const { child } = this.start();
+  async launchAgain(args: string[] = [], timeout = EXIT_TIMEOUT) {
+    const { child } = this.start(args);
     const code = await Promise.race([exitOf(child), delay(timeout)]);
     if (child.exitCode === null) throw new Error("再次启动的进程没有退出");
     return code;

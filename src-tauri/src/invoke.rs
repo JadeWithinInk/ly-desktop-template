@@ -41,6 +41,7 @@ pub(crate) use commands;
 ///
 /// `generate_handler!` 生成的处理函数按值接收 `Invoke`，命令不匹配时返回 `false`，
 /// 因此不能依次尝试两个处理函数，而是先按命令名选定一方再调用。
+/// 辅助窗口只能调用允许的命令，见 [`crate::windowing::permits`]。
 pub fn handler<R: Runtime>(
     framework: Commands<R>,
     product: Commands<R>,
@@ -60,6 +61,20 @@ pub fn handler<R: Runtime>(
     let routed: HashSet<&'static str> = product.names.into_iter().collect();
     let (framework, product) = (framework.handler, product.handler);
     Ok(move |invoke: Invoke<R>| {
+        let command = invoke.message.command();
+        if !crate::windowing::permits(invoke.message.webview_ref(), command) {
+            tracing::warn!(
+                window = invoke.message.webview_ref().label(),
+                command,
+                "辅助窗口调用了未允许的命令"
+            );
+            invoke.resolver.reject(text!(
+                "commands.denied",
+                window = invoke.message.webview_ref().label(),
+                command = command
+            ));
+            return true;
+        }
         if routed.contains(invoke.message.command()) {
             product(invoke)
         } else {
@@ -146,6 +161,36 @@ mod tests {
         assert_eq!(
             call(combined, "alpha", serde_json::json!({})),
             Ok(serde_json::json!("product"))
+        );
+    }
+
+    #[test]
+    fn auxiliary_windows_without_a_window_table_are_refused() {
+        let combined = handler::<MockRuntime>(commands![alpha], commands![beta]).unwrap();
+        let app = mock_builder()
+            .invoke_handler(combined)
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let webview = tauri::WebviewWindowBuilder::new(&app, "aux-note-1", Default::default())
+            .build()
+            .unwrap();
+        let error = get_ipc_response(
+            &webview,
+            tauri::webview::InvokeRequest {
+                cmd: "alpha".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "http://tauri.localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.into(),
+            },
+        )
+        .unwrap_err();
+        let error: Text = serde_json::from_value(error).unwrap();
+        assert_eq!(
+            error,
+            text!("commands.denied", window = "aux-note-1", command = "alpha")
         );
     }
 
