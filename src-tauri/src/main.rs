@@ -58,7 +58,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let preferences = settings::Registry::default()
                 .module::<example_settings::ExampleSettings>()
                 .open(&root)?;
-            let projects = projects::Projects::open(&root)?;
+            let projects = projects::Registry::default()
+                .module::<example_note::NoteData>()
+                .open(&root)?;
             projects::forward_changes(app.handle(), &projects);
             let tasks = tasks::Tasks::new(projects.clone());
             tasks::forward_changes(app.handle(), &tasks);

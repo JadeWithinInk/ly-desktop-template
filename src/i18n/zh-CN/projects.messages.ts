@@ -29,6 +29,23 @@ export const projects = defineMessages({
     delete: "删除",
     deleteProject: "删除{name}",
     exported: "已导出至 {path}",
+    dataIssue: "部分数据不可用",
+    moduleNewer:
+      "模块 {module} 的数据来自更高版本的应用（数据版本 {version}，本应用支持 {supported}），在本版本中不可用。",
+    moduleDamaged: "模块 {module} 的数据版本记录无法读取，暂不可用：{reason}",
+    moduleFailed:
+      "模块 {module} 的数据迁移失败，原数据已保留，暂不可用：{reason}",
+    unavailableTitle: "无法打开的项目",
+    unavailableHint:
+      "以下项目的文件保持原样，本应用不会改写。升级应用或修复文件后重新启动即可打开。",
+    unnamed: "未命名项目",
+    needsNewer: "需要更高版本",
+    migrationFailed: "迁移失败",
+    damaged: "已损坏",
+    projectNewer:
+      "项目来自更高版本的应用（格式版本 {version}，本应用支持 {supported}）。",
+    projectDamaged: "项目文件无法读取：{reason}",
+    projectFailed: "项目格式迁移失败：{reason}",
   },
   projectDialog: {
     create: "新建项目",

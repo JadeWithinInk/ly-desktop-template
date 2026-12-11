@@ -8,6 +8,7 @@ pub struct ProjectContext {
     id: String,
     name: String,
     dir: PathBuf,
+    blocked: Vec<(String, String)>,
 }
 
 fn ensure_dir(path: &Path) -> io::Result<()> {
@@ -23,11 +24,19 @@ fn ensure_dir(path: &Path) -> io::Result<()> {
 
 impl Projects {
     pub fn context(&self, id: &str) -> io::Result<ProjectContext> {
-        let (project, dir) = self.source(id)?;
+        let mut opened = self.opened()?;
+        let (project, dir) = self.ensure(&mut opened, id)?;
+        let blocked = opened
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(|problem| (problem.module.clone(), problem.to_string()))
+            .collect();
         Ok(ProjectContext {
             id: project.id,
             name: project.name,
             dir,
+            blocked,
         })
     }
 }
@@ -52,6 +61,9 @@ impl ProjectContext {
     fn module_dir(&self, area: &str, module: &str) -> io::Result<PathBuf> {
         if module.chars().count() > 64 || !package::valid_part(module) {
             return Err(invalid(format!("模块名无效：{module}")));
+        }
+        if let Some((_, reason)) = self.blocked.iter().find(|(name, _)| name == module) {
+            return Err(invalid(reason.clone()));
         }
         check_real(&self.dir)?;
         let mut path = self.dir.join(area);
