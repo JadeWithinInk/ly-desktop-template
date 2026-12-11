@@ -168,6 +168,10 @@ export type Task = {
 export type Tasks = { tasks: Task[]; revision: number };
 export const tasksChanged = "tasks:changed";
 export const windowCloseRequested = "window:close-requested";
+export const settingsChanged = "settings:changed";
+export const linksReceived = "links:received";
+export type LinkRequest = { action: string; params: Record<string, string> };
+export type WindowParams = Record<string, string>;
 export type CloseRequest = { request: number };
 export type RecoveryNotice = {
   reason: "crashed" | "unresponsive";

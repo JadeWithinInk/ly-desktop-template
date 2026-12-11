@@ -2,6 +2,7 @@ export const TEMPLATE_REPOSITORY =
   "https://github.com/JadeWithinInk/ly-desktop-template.git";
 export const LINEAGE_FILE = "template.json";
 export const TEMPLATE_IDENTIFIER = "com.liangyur.lydesktoptemplate";
+export const TEMPLATE_URL_SCHEME = "com.liangyur.lydesktoptemplate";
 export const IDENTITY_FILES = [
   "package.json",
   "src-tauri/Cargo.toml",
@@ -30,15 +31,44 @@ const reservedExtensions = [
   "zip",
 ];
 
+const reservedSchemes = [
+  "http",
+  "https",
+  "file",
+  "ftp",
+  "ftps",
+  "mailto",
+  "tel",
+  "sms",
+  "javascript",
+  "data",
+  "about",
+  "blob",
+  "ws",
+  "wss",
+  "news",
+  "nntp",
+  "telnet",
+  "ldap",
+  "res",
+  "shell",
+];
+
 export const fail = (message) => {
   throw new Error(message);
 };
+
+export const withDefaults = (identity) => ({
+  ...identity,
+  urlScheme: identity.urlScheme || identity.identifier,
+});
 
 export function validateIdentity({
   name,
   package: pkg,
   identifier,
   projectExtension,
+  urlScheme,
 }) {
   if (
     !name ||
@@ -72,6 +102,19 @@ export function validateIdentity({
   )
     fail(
       "请为派生产品指定独立的项目包扩展名：小写字母开头，2–16 个小写字母或数字，不带点，例如 qaproj。",
+    );
+  if (
+    !urlScheme ||
+    !/^[a-z][a-z0-9+.-]*$/.test(urlScheme) ||
+    urlScheme.length < 2 ||
+    urlScheme.length > 150 ||
+    urlScheme === TEMPLATE_URL_SCHEME ||
+    reservedSchemes.includes(urlScheme) ||
+    urlScheme.startsWith("ms-") ||
+    urlScheme.startsWith("microsoft")
+  )
+    fail(
+      "请为派生产品指定独立的协议链接 scheme：小写字母开头，由小写字母、数字、+、-、. 组成，不能沿用模板或系统保留的 scheme，例如 com.example.inspector。",
     );
 }
 
@@ -111,7 +154,13 @@ const json = (text, update) => {
 
 // cargoName 为同一修订中 Cargo.toml 的 [package] 名称，改写 Cargo.lock 时必填。
 export function transformIdentityFile(relative, text, identity, cargoName) {
-  const { name, package: pkg, identifier, projectExtension } = identity;
+  const {
+    name,
+    package: pkg,
+    identifier,
+    projectExtension,
+    urlScheme,
+  } = identity;
   switch (relative) {
     case "package.json":
       return json(text, (p) => {
@@ -140,6 +189,16 @@ export function transformIdentityFile(relative, text, identity, cargoName) {
         association.ext = [projectExtension];
         association.name = identifier + ".project";
         association.description = name + " 项目包";
+        const link = c.plugins?.["deep-link"];
+        if (link) {
+          const desktop =
+            link.desktop &&
+            typeof link.desktop === "object" &&
+            !Array.isArray(link.desktop)
+              ? link.desktop
+              : {};
+          link.desktop = { ...desktop, schemes: [urlScheme] };
+        }
       });
     case "index.html": {
       if ([...text.matchAll(/<title>[^<]*<\/title>/gi)].length !== 1)
@@ -163,6 +222,7 @@ export function readIdentity(read) {
     package: pkg,
     identifier: conf.identifier,
     projectExtension: conf.bundle?.fileAssociations?.[0]?.ext?.[0],
+    urlScheme: conf.plugins?.["deep-link"]?.desktop?.schemes?.[0],
   };
 }
 
@@ -177,6 +237,7 @@ export function lineageRecord(existing, identity, icon, fields = {}) {
       package: identity.package,
       identifier: identity.identifier,
       projectExtension: identity.projectExtension,
+      urlScheme: identity.urlScheme,
       icon,
     },
   };

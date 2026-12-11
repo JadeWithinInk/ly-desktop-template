@@ -20,7 +20,7 @@
 | `diagnostics(registry, app)` | 项目、后台任务、设置等状态登记之后 | 用 `.module(...)` 注册诊断包模块 | [诊断包](diagnostics.md#业务模块追加诊断内容) |
 | `commands()` | 构建应用时 | 用 `commands![...]` 登记前端可调用的命令 | [前后端命令](commands.md) |
 | `mcp_tools()` | 创建 MCP 服务时 | 返回产品的 MCP 工具路由 | [本机 MCP](mcp.md) |
-| `setup(app)` | 框架初始化完成后 | 用 `app.manage` 登记产品自己的状态、启动后台工作等 | |
+| `setup(app)` | 框架初始化完成后、处理启动参数中的协议链接之前 | 用 `app.manage` 登记产品自己的状态、启动后台工作；按需登记辅助窗口类型与协议链接动作 | [多窗口与协议链接](windows-and-links.md) |
 
 产品模块在 `product/mod.rs` 中用 `mod` 声明，例如 `mod recipes;` 对应 `src-tauri/src/product/recipes.rs`。框架类型从 `crate::` 引用（`crate::projects::Projects`、`crate::tasks::Tasks` 等）。函数签名属于框架与产品之间的约定，模板改动它们时按破坏性变更处理。
 
@@ -33,6 +33,7 @@
 | [types.ts](../src/product/types.ts) | 命令与设置用到的类型；`ProductModuleSettings`、`ProductProjectSettings` 设置类型表 | [应用设置](settings.md) |
 | [settings.tsx](../src/product/settings.tsx) | 设置页的卡片 `settingsCards` 与项目设置表单 `projectSettingsForms` | [应用设置](settings.md) |
 | [messages.ts](../src/product/messages.ts) | `productMessages`：以模块名登记各模块的消息表 | [界面文案](i18n.md#业务模块登记文案) |
+| [windows.tsx](../src/product/windows.tsx)（可选） | `windowPages`：辅助窗口的页面；没有这个文件时只有主窗口 | [多窗口](windows-and-links.md#辅助窗口) |
 
 框架文件通过导入组合它们：[commands.ts](../src/commands.ts) 的 `Commands` 由 `FrameworkCommands` 与 `ProductCommands` 合成，[desktop.ts](../src/desktop.ts) 的设置类型表来自 `types.ts`，[locales.ts](../src/i18n/locales.ts) 用 `combineMessages` 合并文案，[SettingsPage.tsx](../src/pages/SettingsPage.tsx) 与侧栏读取登记的卡片和页面。框架与产品出现同名的命令或文案区域时，`pnpm typecheck` 在组合处报错。页面和设置卡片用到的框架组件与类型定义在 [registry.ts](../src/app/registry.ts)。
 

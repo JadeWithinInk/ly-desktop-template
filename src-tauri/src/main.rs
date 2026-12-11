@@ -5,6 +5,7 @@ mod diagnostics;
 mod instance;
 mod invoke;
 mod licensing;
+mod links;
 mod logging;
 mod mcp;
 mod product;
@@ -15,6 +16,7 @@ mod unsaved;
 mod updates;
 mod webview_health;
 mod window_state;
+mod windowing;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -73,6 +75,8 @@ fn commands() -> invoke::Commands {
         unsaved::unsaved_report,
         unsaved::window_close_ack,
         unsaved::window_close_resolve,
+        windowing::window_open,
+        links::links_take,
         webview_health::webview_heartbeat,
         webview_health::webview_recovery_take,
         projects::projects_list,
@@ -131,13 +135,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.manage(projects::Packages::new(projects::PackageType::from_config(
                 &bundled,
             )?));
+            app.manage(links::Links::from_config(&bundled)?);
+            windowing::install(app.handle());
             let launch = instance::Launch::current();
-            if updates::relaunched_after_update(&root, &launch.args, SystemTime::now()) {
-                tracing::info!("更新安装后按原启动参数重启，不再重复导入项目包");
+            let relaunched =
+                updates::relaunched_after_update(&root, &launch.args, SystemTime::now());
+            if relaunched {
+                tracing::info!("更新安装后按原启动参数重启，不再重复导入项目包和处理协议链接");
             } else {
                 projects::receive_packages(app.handle(), &launch.args, &launch.cwd);
             }
-            instance.listen(app.handle());
             app.manage(updates::Updates::default());
             licensing::initialize(root.clone());
             let built_at = env!("APP_BUILD_SECONDS")
@@ -160,6 +167,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             });
             diagnostics::start_session(app.handle(), &root);
             product::setup(app.handle())?;
+            if !relaunched {
+                links::receive(app.handle(), &launch.args);
+            }
+            instance.listen(app.handle());
             Ok(())
         })
         .invoke_handler(invoke::handler(commands(), product::commands())?)

@@ -3,6 +3,7 @@
 
 mod example_note;
 mod example_settings;
+mod example_window;
 
 use crate::invoke::{Commands, commands};
 use crate::mcp::AppTools;
@@ -32,6 +33,7 @@ pub fn diagnostics(registry: diagnostics::Registry, app: &AppHandle) -> diagnost
 pub fn commands() -> Commands {
     commands![
         example_note::example_note_read,
+        example_note::example_note_load,
         example_note::example_note_write,
         example_note::example_report_start,
     ]
@@ -42,7 +44,7 @@ pub fn mcp_tools() -> ToolRouter<AppTools> {
     ToolRouter::new()
 }
 
-/// 框架初始化完成后调用，用于登记产品自己的状态等。
-pub fn setup(_app: &AppHandle) -> Result<(), String> {
-    Ok(())
+/// 框架初始化完成后调用，用于登记产品自己的状态、辅助窗口类型和协议链接动作等。
+pub fn setup(app: &AppHandle) -> Result<(), String> {
+    example_window::register(app)
 }

@@ -62,6 +62,14 @@ export const app = defineMessages({
     maximize: "最大化",
     restore: "还原",
     close: "关闭窗口",
+    openInNewWindow: "在新窗口中打开",
+    openFailed: "无法打开窗口：{error}",
+    projectGone: "该窗口绑定的项目已删除或无法打开，可以关闭此窗口。",
+    unknown: "该窗口的页面不存在，可以关闭此窗口。",
+  },
+  links: {
+    failed: "无法打开链接：{error}",
+    unknownPage: "链接指向的页面不存在：{path}",
   },
   nav: {
     label: "应用导航",

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { FolderOpen, Redo2, Undo2 } from "lucide-react";
+import { AppWindow, FolderOpen, Redo2, Undo2 } from "lucide-react";
 import {
   Button,
   Card,
@@ -9,6 +9,7 @@ import {
   Stack,
   Text,
   TextArea,
+  useSnackbar,
 } from "qing-steel";
 import { useApp } from "../app/state";
 import { useTasks } from "../app/tasks";
@@ -16,11 +17,19 @@ import { Failure, PageHeading, ProjectLink } from "../app/common";
 import { useUndoHistory, useUndoShortcuts } from "../app/editing";
 import { formatShortcut } from "../app/shortcuts";
 import { useUnsavedChanges } from "../app/unsaved";
+import { openWindow, projectParam } from "../app/windows";
 import { call, desktop, errorText } from "../desktop";
 import type { ExampleNote } from "./types";
 import { useI18n } from "../i18n";
 
-function ProjectNote({ projectId }: { projectId: string }) {
+// inWindow：在绑定项目的备注窗口中，按项目编号读取，不提供再开新窗口的按钮
+export function ProjectNote({
+  projectId,
+  inWindow = false,
+}: {
+  projectId: string;
+  inWindow?: boolean;
+}) {
   const [note, setNote] = useState<ExampleNote | null>(null);
   const draft = useUndoHistory("");
   const [error, setError] = useState("");
@@ -28,15 +37,35 @@ function ProjectNote({ projectId }: { projectId: string }) {
   const [retry, setRetry] = useState(0);
   const editor = useRef<HTMLDivElement>(null);
   const { t, date } = useI18n();
+  const { show } = useSnackbar();
   const { reset } = draft;
+  const shown = useRef<string | null>(null);
+  const dirty = useRef(false);
+  useEffect(() => {
+    dirty.current = draft.dirty;
+  });
+  useEffect(() => {
+    // 回到窗口时重新读取，另一个窗口保存的备注随之显示；有未保存的修改时不覆盖
+    const refresh = () => {
+      if (!dirty.current) setRetry((n) => n + 1);
+    };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
   useEffect(() => {
     if (!desktop) return;
     let active = true;
-    call("example_note_read")
+    const read = inWindow
+      ? call("example_note_load", { projectId })
+      : call("example_note_read");
+    read
       .then((loaded) => {
         if (active && loaded?.projectId === projectId) {
           setNote(loaded);
-          reset(loaded.text);
+          if (shown.current !== loaded.text && !dirty.current) {
+            shown.current = loaded.text;
+            reset(loaded.text);
+          }
           setError("");
         }
       })
@@ -46,16 +75,19 @@ function ProjectNote({ projectId }: { projectId: string }) {
     return () => {
       active = false;
     };
-  }, [projectId, retry, reset]);
+  }, [projectId, retry, reset, inWindow]);
   async function save() {
     if (!note) return;
     const { value: text, version } = draft;
     setSaving(true);
     setError("");
     try {
-      setNote(
-        await call("example_note_write", { projectId: note.projectId, text }),
-      );
+      const saved = await call("example_note_write", {
+        projectId: note.projectId,
+        text,
+      });
+      shown.current = saved.text;
+      setNote(saved);
       draft.markSaved(version);
     } catch (cause) {
       setError(errorText(cause));
@@ -78,6 +110,27 @@ function ProjectNote({ projectId }: { projectId: string }) {
       description={t("example.note.description")}
       actions={
         <Stack wrap={false}>
+          {!inWindow && (
+            <IconButton
+              size="sm"
+              aria-label={t("window.openInNewWindow")}
+              title={t("window.openInNewWindow")}
+              disabled={!desktop}
+              onClick={() =>
+                void openWindow("note", { [projectParam]: projectId }).catch(
+                  (cause) =>
+                    show({
+                      tone: "ng",
+                      text: t("window.openFailed", {
+                        error: errorText(cause),
+                      }),
+                    }),
+                )
+              }
+            >
+              <AppWindow className="qs-ic" />
+            </IconButton>
+          )}
           <IconButton
             size="sm"
             aria-label={t("history.undo")}

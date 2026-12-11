@@ -1,5 +1,7 @@
-import { useRef, useState } from "react";
-import { Alert, Text } from "qing-steel";
+import { useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Alert, Card, EmptyState, Text } from "qing-steel";
+import { AppWindow } from "lucide-react";
 import {
   createHashRouter,
   Navigate,
@@ -15,6 +17,14 @@ import { LeavePageGuard, UnsavedProvider } from "./unsaved";
 import { ActionLink } from "./common";
 import { modules } from "../product/pages";
 import { PackageImports } from "./PackageImports";
+import { LinkHandler } from "./links";
+import {
+  mainWindow,
+  projectParam,
+  windowLabel,
+  windowPages,
+  windowParams,
+} from "./windows";
 import { CrashPrompt } from "../pages/DiagnosticsUpload";
 import { RecoveryNotice } from "./recovery";
 import { desktop } from "../desktop";
@@ -106,6 +116,7 @@ function Shell() {
   return (
     <Frame>
       <LeavePageGuard />
+      <LinkHandler />
       <TaskCenter />
       <div className="shell">
         <Sidebar contentRef={contentRef} />
@@ -140,7 +151,83 @@ function Router() {
   );
   return <RouterProvider router={router} />;
 }
+function MissingWindow({ message }: { message: string }) {
+  return (
+    <Card>
+      <EmptyState icon={<AppWindow />} title={message} />
+    </Card>
+  );
+}
+
+function AuxiliaryShell() {
+  const location = useLocation();
+  const { t } = useI18n();
+  const { projects, active } = useApp();
+  const entry = windowPages.find((w) => w.path === location.pathname);
+  const params = windowParams(location.search);
+  const bound = params[projectParam] !== undefined;
+  const [title, setTitle] = useState(document.title);
+  useEffect(() => {
+    if (!desktop) return;
+    let live = true;
+    getCurrentWindow()
+      .title()
+      .then((text) => {
+        if (live) setTitle(text.replace(/^\*/, ""));
+      })
+      .catch((e) => console.error(e));
+    return () => {
+      live = false;
+    };
+  }, []);
+  let content;
+  if (!entry) content = <MissingWindow message={t("window.unknown")} />;
+  else if (bound && projects.value && !active)
+    content = <MissingWindow message={t("window.projectGone")} />;
+  else if (bound && !active) content = null;
+  else content = <entry.page />;
+  return (
+    <Frame title={title}>
+      <main id="main-content" className="main-content">
+        <div className="page-content">
+          <RecoveryNotice />
+          <ErrorBoundary key={location.pathname}>{content}</ErrorBoundary>
+        </div>
+      </main>
+    </Frame>
+  );
+}
+
+function AuxiliaryRouter() {
+  const [router] = useState(() =>
+    createHashRouter([{ path: "*", element: <AuxiliaryShell /> }]),
+  );
+  return <RouterProvider router={router} />;
+}
+
+// 辅助窗口：只渲染所属类型登记的页面，没有侧栏和主窗口的提示；绑定项目时以该项目为当前项目
+function AuxiliaryApp() {
+  const [project] = useState(() => {
+    const search = window.location.hash.split("?")[1] ?? "";
+    return windowParams(search)[projectParam];
+  });
+  return (
+    <I18nProvider>
+      <AppProvider auxiliary project={project}>
+        <TasksProvider>
+          <ShortcutsProvider>
+            <UnsavedProvider>
+              <AuxiliaryRouter />
+            </UnsavedProvider>
+          </ShortcutsProvider>
+        </TasksProvider>
+      </AppProvider>
+    </I18nProvider>
+  );
+}
+
 export default function App() {
+  if (windowLabel() !== mainWindow) return <AuxiliaryApp />;
   return (
     <I18nProvider>
       <AppProvider>

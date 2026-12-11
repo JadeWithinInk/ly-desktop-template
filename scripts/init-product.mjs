@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { ICON_FILES, IDENTITY_FILES, LINEAGE_FILE, cargoPackageName, fail, formatLineage, lineageRecord, transformIdentityFile, validateIdentity } from "./lib/product-identity.mjs";
+import { ICON_FILES, IDENTITY_FILES, LINEAGE_FILE, cargoPackageName, fail, formatLineage, lineageRecord, transformIdentityFile, validateIdentity, withDefaults } from "./lib/product-identity.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { values } = parseArgs({ options: {
   name: { type: "string" }, package: { type: "string" }, identifier: { type: "string" },
-  "project-extension": { type: "string" }, icon: { type: "string" }, "dry-run": { type: "boolean" }, help: { type: "boolean" },
+  "project-extension": { type: "string" }, "url-scheme": { type: "string" }, icon: { type: "string" }, "dry-run": { type: "boolean" }, help: { type: "boolean" },
 } });
-const usage = "node scripts/init-product.mjs --name <产品名> --package <包名> --identifier <反向域名> --project-extension <项目包扩展名> [--icon <方形 PNG>] [--dry-run]";
+const usage = "node scripts/init-product.mjs --name <产品名> --package <包名> --identifier <反向域名> --project-extension <项目包扩展名> [--url-scheme <协议链接 scheme，默认取应用标识>] [--icon <方形 PNG>] [--dry-run]";
 
 function checkFile(relative, allowMissing = false) {
   let absolute = root;
@@ -30,7 +30,7 @@ function headTree() {
 }
 
 function plan() {
-  const identity = { name: values.name, package: values.package, identifier: values.identifier, projectExtension: values["project-extension"] };
+  const identity = withDefaults({ name: values.name, package: values.package, identifier: values.identifier, projectExtension: values["project-extension"], urlScheme: values["url-scheme"] });
   validateIdentity(identity);
 
   const changes = [];

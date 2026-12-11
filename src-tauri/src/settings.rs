@@ -543,16 +543,38 @@ impl Preferences {
 pub fn get_settings(state: tauri::State<Preferences>) -> SettingsView {
     state.view(state.get())
 }
+/// 应用设置变化后广播给所有窗口，辅助窗口据此跟随主题等设置。
+pub const SETTINGS_CHANGED: &str = "settings:changed";
+
+fn announce(app: &tauri::AppHandle, view: SettingsView) -> SettingsView {
+    use tauri::Emitter;
+    if let Err(e) = app.emit(SETTINGS_CHANGED, &view) {
+        tracing::warn!(reason = %e, "无法向界面通知设置变化");
+    }
+    view
+}
+
 #[tauri::command]
-pub fn set_theme(theme: Theme, state: tauri::State<Preferences>) -> Result<SettingsView, String> {
-    Ok(state.view(state.update(|s| s.theme = theme)?))
+pub fn set_theme(
+    app: tauri::AppHandle,
+    theme: Theme,
+    state: tauri::State<Preferences>,
+) -> Result<SettingsView, String> {
+    Ok(announce(
+        &app,
+        state.view(state.update(|s| s.theme = theme)?),
+    ))
 }
 #[tauri::command]
 pub fn set_update_channel(
+    app: tauri::AppHandle,
     channel: UpdateChannel,
     state: tauri::State<Preferences>,
 ) -> Result<SettingsView, String> {
-    Ok(state.view(state.update(|s| s.update_channel = channel)?))
+    Ok(announce(
+        &app,
+        state.view(state.update(|s| s.update_channel = channel)?),
+    ))
 }
 #[tauri::command]
 pub fn module_settings_get(

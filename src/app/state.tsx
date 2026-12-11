@@ -17,8 +17,10 @@ import {
   type CommandResult,
   type CommandWith,
   type Projects,
+  type Settings,
   type Theme,
   projectsChanged,
+  settingsChanged,
 } from "../desktop";
 import { useI18n } from "../i18n";
 
@@ -29,6 +31,7 @@ function useDesktopResource<K extends CommandWith<{ args: [] }>>(
   command: K,
   clearOnError = false,
   outdated?: (next: CommandResult<K>, current: CommandResult<K>) => boolean,
+  enabled = true,
 ) {
   type T = CommandResult<K>;
   const [value, setValue] = useState<T | null>(null);
@@ -46,7 +49,7 @@ function useDesktopResource<K extends CommandWith<{ args: [] }>>(
     [outdated],
   );
   const refresh = useCallback(async () => {
-    if (!desktop) return;
+    if (!desktop || !enabled) return;
     const current = ++sequence.current;
     try {
       const result = await call(command);
@@ -60,7 +63,7 @@ function useDesktopResource<K extends CommandWith<{ args: [] }>>(
         setError(errorText(cause));
       }
     }
-  }, [command, accept, clearOnError]);
+  }, [command, accept, clearOnError, enabled]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 挂载与命令变化时拉取最新数据；setState 在异步结果返回后才发生
     void refresh();
@@ -72,11 +75,28 @@ function useDesktopResource<K extends CommandWith<{ args: [] }>>(
   return { value, error, refresh, accept };
 }
 
-function useDesktopState() {
+export type AppScope = {
+  // 辅助窗口不检查授权和更新，这些提示只在主窗口显示
+  auxiliary?: boolean;
+  // 绑定项目的辅助窗口以该项目为当前项目，不跟随主窗口切换
+  project?: string;
+};
+
+function useDesktopState({ auxiliary = false, project }: AppScope) {
   const projects = useDesktopResource("projects_list", false, olderProjects);
   const settings = useDesktopResource("get_settings");
-  const license = useDesktopResource("license_status");
-  const update = useDesktopResource("update_check", true);
+  const license = useDesktopResource(
+    "license_status",
+    false,
+    undefined,
+    !auxiliary,
+  );
+  const update = useDesktopResource(
+    "update_check",
+    true,
+    undefined,
+    !auxiliary,
+  );
   const info = useDesktopResource("app_info");
   const { t } = useI18n();
   const [projectBusy, setProjectBusy] = useState(false);
@@ -113,6 +133,24 @@ function useDesktopState() {
       stop?.();
     };
   }, [acceptProjects]);
+  const acceptSettings = settings.accept;
+  useEffect(() => {
+    if (!desktop) return;
+    let live = true;
+    let stop: (() => void) | undefined;
+    void listen<Settings>(settingsChanged, (event) =>
+      acceptSettings(event.payload),
+    )
+      .then((unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      })
+      .catch((e) => console.error(e));
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [acceptSettings]);
   const theme = settings.value?.theme ?? "system";
   async function setTheme(next: Theme) {
     settings.accept(
@@ -123,7 +161,7 @@ function useDesktopState() {
   const warningAt = license.value?.warningAt;
   const expiresAt = license.value?.expiresAt;
   useEffect(() => {
-    if (!desktop) return;
+    if (!desktop || auxiliary) return;
     const refresh = () => {
       if (document.visibilityState !== "hidden") void refreshLicense();
     };
@@ -140,7 +178,7 @@ function useDesktopState() {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [refreshLicense, warningAt, expiresAt]);
+  }, [refreshLicense, warningAt, expiresAt, auxiliary]);
   return {
     projects,
     settings,
@@ -152,8 +190,9 @@ function useDesktopState() {
     projectBusy,
     changeProjects,
     active:
-      projects.value?.projects.find((p) => p.id === projects.value?.activeId) ??
-      null,
+      projects.value?.projects.find(
+        (p) => p.id === (project ?? projects.value?.activeId),
+      ) ?? null,
   };
 }
 
@@ -164,8 +203,11 @@ export function useApp() {
   if (!state) throw new Error("缺少应用上下文");
   return state;
 }
-export function AppProvider({ children }: { children: ReactNode }) {
-  const state = useDesktopState();
+export function AppProvider({
+  children,
+  ...scope
+}: { children: ReactNode } & AppScope) {
+  const state = useDesktopState(scope);
   return (
     <Context.Provider value={state}>
       <ThemeProvider theme={state.theme} className="app-theme">

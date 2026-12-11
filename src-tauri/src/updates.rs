@@ -379,9 +379,12 @@ pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<S
 #[tauri::command]
 pub async fn update_install(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     expected_version: String,
     state: State<'_, Updates>,
 ) -> Result<(), String> {
+    app.state::<crate::unsaved::Unsaved>()
+        .ensure_others_saved(window.label())?;
     let mut update = {
         let pending = state.pending.lock().await;
         let (update, _) = pending.as_ref().ok_or("请先检查可用更新")?;

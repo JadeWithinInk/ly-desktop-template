@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useBlocker } from "react-router-dom";
-import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Button, Dialog, Text, useSnackbar } from "qing-steel";
 import { Failure } from "./common";
 import { useShortcut } from "./shortcuts";
@@ -199,9 +199,11 @@ function useCloseRequests(
       const proceed = await latest.current("close");
       await call("window_close_resolve", { request, proceed });
     };
-    void listen<CloseRequest>(windowCloseRequested, (event) => {
-      answer(event.payload).catch((e) => console.error(e));
-    })
+    // 关闭请求只发给对应窗口，按当前窗口监听，避免收到其他窗口的请求
+    void getCurrentWebviewWindow()
+      .listen<CloseRequest>(windowCloseRequested, (event) => {
+        answer(event.payload).catch((e) => console.error(e));
+      })
       .then((unlisten) => {
         if (live) stop = unlisten;
         else unlisten();

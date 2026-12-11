@@ -12,9 +12,9 @@
 | `derivedFrom.commit` | 派生时对应的模板提交，首次接入后填写 |
 | `derivedFrom.tree` | 初始化时 `HEAD` 的文件树哈希，首次接入时据此自动找到派生所对应的模板提交 |
 | `syncedTo` | 最近一次同步到的模板提交 |
-| `identity` | 产品名、包名、应用标识、项目包扩展名，以及图标是否已自定义（`custom` / `template`） |
+| `identity` | 产品名、包名、应用标识、项目包扩展名、协议链接 scheme，以及图标是否已自定义（`custom` / `template`） |
 
-模板仓库本身没有这个文件，同步时不会与模板产生冲突。改产品身份时重新运行初始化脚本，记录随之更新；不要手工改 `identity` 而不改对应文件。
+模板仓库本身没有这个文件，同步时不会与模板产生冲突。改产品身份时重新运行初始化脚本，记录随之更新；不要手工改 `identity` 而不改对应文件。早期的 `template.json` 没有 `urlScheme` 时，同步脚本按应用标识补齐，并在本次同步中写回。
 
 ## 首次接入
 
@@ -38,7 +38,7 @@ node ..\ly-desktop-template\scripts\sync-template.mjs --dry-run --base <提交>
 node ..\ly-desktop-template\scripts\sync-template.mjs --base <提交>
 ```
 
-没有 `template.json` 时，产品身份从当前的 `package.json` 与 `tauri.conf.json` 读出，图标与基点的模板图标不同即视为已自定义；合并时写入 `template.json`。
+没有 `template.json` 时，产品身份从当前的 `package.json` 与 `tauri.conf.json` 读出（协议链接 scheme 取 `plugins.deep-link.desktop.schemes` 的第一项，没有则取应用标识），图标与基点的模板图标不同即视为已自定义；合并时写入 `template.json`。
 
 ## 日常同步
 
@@ -73,7 +73,7 @@ pnpm sync-template --ref v0.3.0
 
 | 情形 | 处理 |
 | --- | --- |
-| 身份文件（`package.json`、`Cargo.toml`、`Cargo.lock`、`tauri.conf.json`、`index.html`） | 把合并基点、产品、模板三个版本都套上产品身份后再做三方合并。产品只在身份字段上与模板不同时，冲突自动消失；产品还有其他改动并与模板相冲突时，留下的冲突标记只包含真正的分歧 |
+| 身份文件（`package.json`、`Cargo.toml`、`Cargo.lock`、`tauri.conf.json`、`index.html`） | 把合并基点、产品、模板三个版本都套上产品身份后再做三方合并。产品只在身份字段上与模板不同时，冲突自动消失；产品还有其他改动并与模板相冲突时，留下的冲突标记只包含真正的分歧。协议链接 scheme 同样随身份回正，模板带回的模板 scheme 会改回产品 scheme；产品删除了 `plugins.deep-link` 时保持删除，不会重新添加 |
 | 产品已删除、模板仍有修改（modify/delete） | 保留删除并列出这些文件。示例模块删除后的常见情形；若模板对示例的修改反映了框架用法的变化，对照着改自己的模块 |
 | 产品区（`src/product/`、`src-tauri/src/product/`）中产品改过的文件 | 无论是否冲突、文本能否自动合并，都保留产品版本并列出这些文件，附查看模板改动的 `git diff` 命令。模板在产品区的改动是示例的变化，按需移植 |
 | 产品区中产品没改过的文件 | 正常合并，即取模板的新版本 |

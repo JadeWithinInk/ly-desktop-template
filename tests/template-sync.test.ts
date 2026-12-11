@@ -93,7 +93,7 @@ function createTemplate() {
   return commit(template, "模板初始");
 }
 
-function deriveProduct(prepare?: (root: string) => void) {
+function copyProduct(prepare?: (root: string) => void) {
   mkdirSync(product);
   for (const file of git(template, "ls-files").split("\n")) {
     mkdirSync(path.dirname(path.join(product, file)), { recursive: true });
@@ -102,12 +102,22 @@ function deriveProduct(prepare?: (root: string) => void) {
   prepare?.(product);
   git(product, "init", "-q", "-b", "main");
   commit(product, "Initial commit");
-  const init = script(product, "init-product.mjs", ...identityArgs);
+}
+
+function deriveProduct(
+  prepare?: (root: string) => void,
+  args: string[] = identityArgs,
+) {
+  copyProduct(prepare);
+  const init = script(product, "init-product.mjs", ...args);
   expect(init.stderr).toBe("");
   commit(product, "初始化产品");
 }
 
 const lineage = () => JSON.parse(read(product, "template.json"));
+const productConf = () =>
+  JSON.parse(read(product, "src-tauri/tauri.conf.json"));
+const templateScheme = "com.liangyur.lydesktoptemplate";
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "ly-sync-test-"));
@@ -142,6 +152,7 @@ describe("模板同步", { timeout: 120_000 }, () => {
       package: "qa-inspector",
       identifier: "com.example.inspector",
       projectExtension: "qaproj",
+      urlScheme: "com.example.inspector",
       icon: "template",
     });
     expect(record.derivedFrom.tree).toBe(
@@ -151,6 +162,10 @@ describe("模板同步", { timeout: 120_000 }, () => {
     const conf = JSON.parse(read(product, "src-tauri/tauri.conf.json"));
     expect(conf.productName).toBe("质量检查");
     expect(conf.bundle.fileAssociations[0].ext).toEqual(["qaproj"]);
+    expect(conf.plugins["deep-link"].desktop.schemes).toEqual([
+      "com.example.inspector",
+    ]);
+    expect(conf.plugins.updater).toEqual({ pubkey: "" });
     expect(read(product, "src-tauri/Cargo.toml")).toMatch(
       /^name = "qa-inspector"$/m,
     );
@@ -275,6 +290,9 @@ describe("模板同步", { timeout: 120_000 }, () => {
     expect(preview.status).toBe(0);
     expect(preview.stdout).toContain("首次接入");
     expect(preview.stdout).toContain("质量检查 / qa-inspector");
+    expect(preview.stdout).toContain(
+      "com.example.inspector / .qaproj / com.example.inspector://",
+    );
 
     const result = sync("--base", first);
     expect(result.status).toBe(0);
@@ -282,8 +300,140 @@ describe("模板同步", { timeout: 120_000 }, () => {
     expect(read(product, "src/example.ts")).toContain("example = 2");
     expect(lineage()).toMatchObject({
       derivedFrom: { commit: first, tree: null },
-      identity: { package: "qa-inspector", icon: "template" },
+      identity: {
+        package: "qa-inspector",
+        urlScheme: "com.example.inspector",
+        icon: "template",
+      },
     });
+  });
+
+  it("协议链接 scheme 默认取应用标识，可用 --url-scheme 指定", () => {
+    createTemplate();
+    deriveProduct();
+    expect(productConf().plugins["deep-link"].desktop.schemes).toEqual([
+      "com.example.inspector",
+    ]);
+    expect(lineage().identity.urlScheme).toBe("com.example.inspector");
+    rmSync(product, { recursive: true, force: true });
+
+    const custom = [...identityArgs, "--url-scheme", "qa-inspector"];
+    deriveProduct(undefined, custom);
+    expect(productConf().plugins["deep-link"].desktop.schemes).toEqual([
+      "qa-inspector",
+    ]);
+    expect(lineage().identity.urlScheme).toBe("qa-inspector");
+    expect(productConf().identifier).toBe("com.example.inspector");
+    expect(script(product, "init-product.mjs", ...custom).stdout).toContain(
+      "配置与目标一致",
+    );
+  });
+
+  it("拒绝不合法的协议链接 scheme 且不改动文件", () => {
+    createTemplate();
+    copyProduct();
+    const invalid = [
+      "Http",
+      "http",
+      "mailto",
+      templateScheme,
+      "1abc",
+      "a",
+      "qa_inspector",
+      "ms-settings",
+      "microsoft-edge",
+    ];
+    for (const urlScheme of invalid) {
+      const result = script(
+        product,
+        "init-product.mjs",
+        ...identityArgs,
+        "--url-scheme",
+        urlScheme,
+      );
+      expect(result.status, urlScheme).toBe(1);
+      expect(result.stderr, urlScheme).toContain("协议链接 scheme");
+      expect(git(product, "status", "--porcelain"), urlScheme).toBe("");
+      expect(existsSync(path.join(product, "template.json"))).toBe(false);
+    }
+  });
+
+  it("产品删除 plugins.deep-link 后，初始化与同步都保持删除", () => {
+    const first = createTemplate();
+    deriveProduct((root) =>
+      edit(root, "src-tauri/tauri.conf.json", (t) => {
+        const conf = JSON.parse(t);
+        delete conf.plugins["deep-link"];
+        return JSON.stringify(conf, null, 2) + "\n";
+      }),
+    );
+    expect(productConf().plugins).toEqual({ updater: { pubkey: "" } });
+    expect(lineage().identity.urlScheme).toBe("com.example.inspector");
+    expect(
+      script(product, "init-product.mjs", ...identityArgs).stdout,
+    ).toContain("配置与目标一致");
+
+    edit(template, "src-tauri/tauri.conf.json", (t) =>
+      t.replace('"width": 1216', '"width": 1280'),
+    );
+    commit(template, "模板改动窗口");
+    const result = sync("--base", first);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(productConf().plugins["deep-link"]).toBeUndefined();
+    expect(productConf().app.windows[0].width).toBe(1280);
+    expect(lineage().identity.urlScheme).toBe("com.example.inspector");
+  });
+
+  it("同步时模板带回模板 scheme 会被回正为产品 scheme", () => {
+    createTemplate();
+    deriveProduct(undefined, [...identityArgs, "--url-scheme", "qa-inspector"]);
+    edit(template, "src-tauri/tauri.conf.json", (t) => {
+      const conf = JSON.parse(t);
+      conf.plugins["deep-link"].desktop.schemes = [
+        templateScheme,
+        "com.liangyur.other",
+      ];
+      conf.app.windows[0].width = 1280;
+      return JSON.stringify(conf, null, 2) + "\n";
+    });
+    commit(template, "模板调整协议链接");
+
+    const result = sync();
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(git(product, "status", "--porcelain")).toBe("");
+    expect(productConf().plugins["deep-link"].desktop.schemes).toEqual([
+      "qa-inspector",
+    ]);
+    expect(productConf().app.windows[0].width).toBe(1280);
+    expect(lineage().identity.urlScheme).toBe("qa-inspector");
+  });
+
+  it("旧的 template.json 缺少 urlScheme 时，同步后按应用标识补齐", () => {
+    createTemplate();
+    deriveProduct();
+    edit(product, "template.json", (t) => {
+      const record = JSON.parse(t);
+      delete record.identity.urlScheme;
+      return JSON.stringify(record, null, 2) + "\n";
+    });
+    commit(product, "旧版血缘记录");
+    expect(lineage().identity.urlScheme).toBeUndefined();
+    edit(template, "src/framework.ts", () => "export const version = 2;\n");
+    commit(template, "模板改进");
+
+    const preview = sync("--dry-run");
+    expect(preview.status).toBe(0);
+    expect(preview.stdout).toContain("com.example.inspector://");
+
+    const result = sync();
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(lineage().identity.urlScheme).toBe("com.example.inspector");
+    expect(productConf().plugins["deep-link"].desktop.schemes).toEqual([
+      "com.example.inspector",
+    ]);
   });
 
   it("产品改过的产品区文件保留产品版本，未改动的接受模板更新", () => {
