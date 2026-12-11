@@ -39,14 +39,15 @@ Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust
 
 ## 派生新产品
 
-- [初始化名称、应用标识与图标](docs/initialization.md)。初始化后在 [modules.tsx](src/app/modules.tsx) 注册产品页面。
-- [跟进模板更新](docs/template-sync.md)。`pnpm sync-template` 在独立分支上合并模板新版本，首次接入自动识别派生基点，产品身份文件自动回正、已删除的示例保持删除；文中划分了框架区与产品区，减少同步冲突。
+- [初始化名称、应用标识与图标](docs/initialization.md)。
+- [产品入口](docs/product.md)。产品代码与全部注册集中在 `src-tauri/src/product/` 与 `src/product/`：Rust 的设置、项目数据、诊断模块、命令和 MCP 工具在 [product/mod.rs](src-tauri/src/product/mod.rs) 登记，前端的页面、设置卡片、命令表和文案在 `src/product/` 登记，框架文件不用改。
+- [跟进模板更新](docs/template-sync.md)。`pnpm sync-template` 在独立分支上合并模板新版本，首次接入自动识别派生基点，产品身份文件自动回正、已删除的示例保持删除、产品改过的产品区文件保留产品版本。
 - [界面文案与多语言](docs/i18n.md)。前端文案集中在消息表，按类型化的键取词，日期与数字按当前语言格式化；业务模块登记自己的文案，`pnpm check:i18n` 拦截消息表之外新出现的中文字面量。模板只注册简体中文。
-- [前后端命令](docs/commands.md)。新增 Rust 命令后在命令表登记，前端调用的命令名、参数与返回类型由 `pnpm typecheck` 和 `pnpm check:commands` 校验。
+- [前后端命令](docs/commands.md)。新增 Rust 命令后在产品入口和产品命令表登记，前端调用的命令名、参数与返回类型由 `pnpm typecheck` 和 `pnpm check:commands` 校验。
 - [应用设置与迁移](docs/settings.md)。业务模块注册自己的类型化设置：应用级设置保存在本机，项目级设置保存在项目内并随项目复制、导出和导入；旧版本逐级迁移，损坏时只恢复受影响的模块并保留备份。
-- [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目上下文读写随项目迁移的资源和仅限本机的数据，写法见 [example_note.rs](src-tauri/src/example_note.rs)。
-- [未保存修改、撤销重做与快捷键](docs/editing.md)。编辑类模块登记未保存的修改，关窗、切换或删除当前项目、安装更新、离开页面前统一询问保存；提供按项目隔离的撤销栈和集中注册的快捷键，写法见 [ExamplePage.tsx](src/pages/ExamplePage.tsx) 的项目备注。
-- [后台任务](docs/tasks.md)。长任务绑定启动时的项目，报告进度并支持取消，标题栏统一显示，写法见 [example_note.rs](src-tauri/src/example_note.rs) 的示例报告。
+- [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目上下文读写随项目迁移的资源和仅限本机的数据，写法见 [example_note.rs](src-tauri/src/product/example_note.rs)。
+- [未保存修改、撤销重做与快捷键](docs/editing.md)。编辑类模块登记未保存的修改，关窗、切换或删除当前项目、安装更新、离开页面前统一询问保存；提供按项目隔离的撤销栈和集中注册的快捷键，写法见 [ExamplePage.tsx](src/product/ExamplePage.tsx) 的项目备注。
+- [后台任务](docs/tasks.md)。长任务绑定启动时的项目，报告进度并支持取消，标题栏统一显示，写法见 [example_note.rs](src-tauri/src/product/example_note.rs) 的示例报告。
 - [软件授权](docs/licensing.md)。配置外部 Grantmint 服务后可激活和续期，授权状态通过非阻塞提示呈现。
 - [本机 MCP](docs/mcp.md)。默认关闭，设置页可启停和设置端口。空模板的工具清单为空。
 - [在线更新](docs/updating.md)。更新由产品配置，后台检查，用户决定何时安装。

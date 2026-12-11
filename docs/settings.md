@@ -18,7 +18,7 @@
 
 ## 添加模块设置
 
-模板自带的 [example_settings.rs](../src-tauri/src/example_settings.rs) 和设置页的“示例模块”卡片是一份可照抄的完整写法，派生产品替换为自己的模块后删除即可。
+模板自带的 [example_settings.rs](../src-tauri/src/product/example_settings.rs) 和设置页的“示例模块”卡片（[ExampleSettings.tsx](../src/product/ExampleSettings.tsx)）是一份可照抄的完整写法，派生产品替换为自己的模块后删除即可。以下注册都在产品区（`src-tauri/src/product/`、`src/product/`），框架文件不用改。
 
 1. 定义设置类型。`NAME` 是命名空间，使用小写字母、数字和连字符。`#[serde(default)]` 让缺失字段取默认值，以后增加字段不需要迁移。`validate` 返回的文字会原样显示给用户。
 
@@ -47,15 +47,15 @@
    }
    ```
 
-2. 在 [main.rs](../src-tauri/src/main.rs) 打开设置时注册。模块名无效或重复会阻止启动并提示。
+2. 在 [product/mod.rs](../src-tauri/src/product/mod.rs) 的 `settings` 中注册，框架打开设置时调用它。模块名无效或重复会阻止启动并提示。
 
    ```rust
-   let preferences = settings::Registry::default()
-       .module::<example_settings::ExampleSettings>()
-       .open(&root)?;
+   pub fn settings(registry: settings::Registry) -> settings::Registry {
+       registry.module::<example_settings::ExampleSettings>()
+   }
    ```
 
-3. 前端在 [desktop.ts](../src/desktop.ts) 的 `ModuleSettingsTable` 登记模块名与设置类型，再按模块名读写，写法见 [SettingsPage.tsx](../src/pages/SettingsPage.tsx)。两个命令都返回 `{ value, problem }`：`value` 是补齐默认值后的完整设置，`problem` 在设置被恢复为默认值时说明原因。写入的内容先经过模块类型和 `validate` 检查，未通过时返回错误，已保存的设置保持原状。
+3. 前端在 [product/types.ts](../src/product/types.ts) 的 `ProductModuleSettings` 登记模块名与设置类型（[desktop.ts](../src/desktop.ts) 的 `ModuleSettingsTable` 由它组成），再按模块名读写。设置卡片登记在 [product/settings.tsx](../src/product/settings.tsx) 的 `settingsCards`，设置页按顺序显示在 MCP 卡片之后，写法见 [ExampleSettings.tsx](../src/product/ExampleSettings.tsx)。两个命令都返回 `{ value, problem }`：`value` 是补齐默认值后的完整设置，`problem` 在设置被恢复为默认值时说明原因。写入的内容先经过模块类型和 `validate` 检查，未通过时返回错误，已保存的设置保持原状。
 
    ```ts
    const saved = await moduleSettings("example");
@@ -150,15 +150,16 @@ fn rows_to_page_size(mut data: Value) -> Result<Value, String> {
 
 ### 写法
 
-1. 设置类型与应用级完全相同，实现同一个 `ModuleSettings`（`NAME`、`MIGRATIONS`、`validate`、`Default`），见 [example_settings.rs](../src-tauri/src/example_settings.rs) 的 `ExampleProjectSettings`，示例报告（[example_note.rs](../src-tauri/src/example_note.rs) 的 `write_report`）用它作为报告标题。派生产品删除示例时，一并删除 `main.rs` 中的 `project_module` 注册、`write_report` 中的读取、`desktop.ts` 中 `ProjectSettingsTable` 的条目和设置页的 `ExampleProjectSettingsForm`。
+1. 设置类型与应用级完全相同，实现同一个 `ModuleSettings`（`NAME`、`MIGRATIONS`、`validate`、`Default`），见 [example_settings.rs](../src-tauri/src/product/example_settings.rs) 的 `ExampleProjectSettings`，示例报告（[example_note.rs](../src-tauri/src/product/example_note.rs) 的 `write_report`）用它作为报告标题。派生产品删除示例时，一并删除 `product/mod.rs` 中的 `project_module` 注册、`write_report` 中的读取、`product/types.ts` 中 `ProductProjectSettings` 的条目和 `product/settings.tsx` 中的 `ExampleProjectSettingsForm`。
 
-2. 在 [main.rs](../src-tauri/src/main.rs) 用 `project_module` 注册，模块名规则和重复检查与 `module` 相同，两个级别各自检查：
+2. 在 [product/mod.rs](../src-tauri/src/product/mod.rs) 的 `settings` 中用 `project_module` 注册，模块名规则和重复检查与 `module` 相同，两个级别各自检查：
 
    ```rust
-   let preferences = settings::Registry::default()
-       .module::<example_settings::ExampleSettings>()
-       .project_module::<example_settings::ExampleProjectSettings>()
-       .open(&root)?;
+   pub fn settings(registry: settings::Registry) -> settings::Registry {
+       registry
+           .module::<example_settings::ExampleSettings>()
+           .project_module::<example_settings::ExampleProjectSettings>()
+   }
    ```
 
 3. Rust 业务代码通过 [项目上下文](projects.md#业务模块读写项目数据) 读写。上下文绑定取得时的项目编号，后台任务用 `task.project()?` 取得启动时的项目，切换项目后仍读写原项目：
@@ -178,7 +179,7 @@ fn rows_to_page_size(mut data: Value) -> Result<Value, String> {
 
    项目已被删除时这些方法返回错误，不会重建目录。
 
-4. 前端在 [desktop.ts](../src/desktop.ts) 的 `ProjectSettingsTable` 登记模块名与类型。`projectSettings` 读取当前项目的设置，返回 `{ projectId, value, problem }`；保存时把读到的 `projectId` 原样传回，保存途中切换项目也不会写错项目：
+4. 前端在 [product/types.ts](../src/product/types.ts) 的 `ProductProjectSettings` 登记模块名与类型（组成 [desktop.ts](../src/desktop.ts) 的 `ProjectSettingsTable`）。`projectSettings` 读取当前项目的设置，返回 `{ projectId, value, problem }`；保存时把读到的 `projectId` 原样传回，保存途中切换项目也不会写错项目：
 
    ```ts
    const saved = await projectSettings("example-report");
@@ -188,7 +189,7 @@ fn rows_to_page_size(mut data: Value) -> Result<Value, String> {
    });
    ```
 
-   设置页的“项目设置”卡片是完整写法：卡片以当前项目编号为 `key`，切换项目时整体重新加载；没有打开项目时提示前往项目管理。
+   表单登记在 [product/settings.tsx](../src/product/settings.tsx) 的 `projectSettingsForms`，接收 `projectId` 属性，显示在设置页的“项目设置”卡片中，写法见 [ExampleSettings.tsx](../src/product/ExampleSettings.tsx) 的 `ExampleProjectSettingsForm`。卡片以当前项目编号为表单的 `key`，切换项目时整体重新加载；没有打开项目时提示前往项目管理；没有登记任何表单时不显示该卡片。
 
 ### 并发
 
