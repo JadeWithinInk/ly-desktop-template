@@ -231,6 +231,7 @@ pub fn open(app: &AppHandle, root: &Path) -> Result<(), Box<dyn Error>> {
         config.additional_browser_args = Some(args);
     }
     let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    crate::webview_health::attach(&window);
     let initial = match placement {
         Some(placement) => {
             apply(&window, placement);

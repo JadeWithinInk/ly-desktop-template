@@ -13,6 +13,7 @@ mod settings;
 mod tasks;
 mod unsaved;
 mod updates;
+mod webview_health;
 mod window_state;
 
 use serde::{Deserialize, Serialize};
@@ -67,6 +68,8 @@ fn commands() -> invoke::Commands {
         unsaved::unsaved_report,
         unsaved::window_close_ack,
         unsaved::window_close_resolve,
+        webview_health::webview_heartbeat,
+        webview_health::webview_recovery_take,
         projects::projects_list,
         projects::projects_create,
         projects::projects_rename,
@@ -112,7 +115,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.manage(projects);
             app.manage(tasks);
             app.manage(
-                product::diagnostics(diagnostics::Registry::default(), app.handle()).build()?,
+                product::diagnostics(
+                    diagnostics::Registry::default().module(webview_health::RecentFaults),
+                    app.handle(),
+                )
+                .build()?,
             );
             // 运行时的 app.config() 由 tauri-codegen 生成，其中 bundle.fileAssociations 恒为空
             let bundled: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json"))?;

@@ -140,14 +140,19 @@ Tauri 核心、构建工具和插件分别发布，各自取同一批发布中�
 | 桌面运行与构建 | `tauri`、`tauri-build`（构建依赖） |
 | 在线更新、打开当前日志 | `tauri-plugin-updater`、`tauri-plugin-opener` |
 | 配置与项目清单 | `serde`、`serde_json`、`uuid` |
-| 项目包与诊断包、完整性校验、文件选择 | `zip`、`sha2`、`rfd` |
+| 项目包与诊断包、完整性校验、文件选择与原生对话框 | `zip`、`sha2`、`rfd`（启用 `common-controls-v6`，对话框可用自定义按钮文字） |
 | 运行日志、文本格式、按日期或大小分卷 | `tracing`、`tracing-subscriber`、`flexi_logger`（`trc` 集成）、`chrono` |
 | MCP、异步运行时、本机 HTTP、重复启动的命名管道通知 | `rmcp`、`tokio`、`tokio-util`、`axum` |
-| 授权服务请求、Windows 设备身份与 DPAPI、重复启动时切换窗口、窗口最大化与最小化判定 | `reqwest`、`rustls`、`windows-sys` |
+| 授权服务请求、Windows 设备身份与 DPAPI、重复启动时切换窗口、窗口最大化与最小化判定、结束无响应的渲染进程 | `reqwest`、`rustls`、`windows-sys` |
+| WebView2 进程故障事件与进程列表 | `webview2-com`、`windows-core` |
 
 ## 授权 SDK
 
 `grantmint-offline` 暂无稳定发布，沿用 GlueSight 授权客户端已验收的 Git 修订（见 Cargo.toml 的 `rev`）。源码清单中的 `0.1.0` 是包内版本。该 SDK 自身的密码学依赖遵循其 Cargo 清单，其中 `ed25519-dalek` 2 引入的 `curve25519-dalek` 4 有一条已忽略的公告，原因见 `deny.toml`。
+
+## WebView2 接口
+
+订阅 `ProcessFailed`、读取故障详情和 WebView2 进程列表需要直接调用 WebView2 的 COM 接口，Tauri 通过 `with_webview` 交出的控制器类型来自 `webview2-com`。`webview2-com` 与 `windows-core` 固定为 Tauri 2.13.0（wry 0.58.2）实际解析的版本，锁文件中不出现第二份。升级 Tauri 时一并核对这两个版本：Tauri 的文档说明它们可能在 Tauri 的次版本中升级，版本不一致时 `with_webview` 交出的类型与这里使用的类型不再相同，编译会失败。
 
 ## 单实例
 
