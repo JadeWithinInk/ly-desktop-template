@@ -341,16 +341,21 @@ test("更新安装失败 → 显示原因并保留当前版本，重试时再次
         downloaded: 0,
         total: 100,
       });
+      const error = {
+        key: "updates.installFailed",
+        params: { error: "签名无效" },
+      };
       await emit("updates:progress", {
         revision: 2,
         phase: "failed",
         version: "2.0.0",
-        error: "安装更新失败：签名无效",
+        error,
       });
-      throw new Error("安装更新失败：签名无效");
+      throw error;
     })
     .mockImplementationOnce(() => new Promise(() => {}));
   backend({
+    get_settings: () => ({ theme: "system", language: "zh-CN" }),
     update_check: () => ({ status: "available", version: "2.0.0" }),
     update_install: install,
   });
@@ -448,11 +453,15 @@ test("模块设置恢复默认时说明原因，保存成功后提示消失，�
   backend({
     get_settings: () => ({
       theme: "dark",
+      language: "zh-CN",
       problem: "设置文件无法读取，已恢复默认值。",
     }),
     module_settings_get: () => ({
       value: { pageSize: 50 },
-      problem: "此模块的设置无法读取，已恢复默认值。",
+      problem: {
+        key: "settings.moduleDamaged",
+        params: { file: "settings.broken-1.json" },
+      },
     }),
     module_settings_set: save,
   });
@@ -462,9 +471,9 @@ test("模块设置恢复默认时说明原因，保存成功后提示消失，�
   expect(
     await screen.findByText("设置文件无法读取，已恢复默认值。"),
   ).toBeVisible();
-  expect(
-    await screen.findByText("此模块的设置无法读取，已恢复默认值。"),
-  ).toBeVisible();
+  const damaged =
+    "此模块的设置无法读取，已恢复默认值。原设置文件保留为 settings.broken-1.json";
+  expect(await screen.findByText(damaged)).toBeVisible();
   const field = screen.getByLabelText("每页条数");
   expect(field).toHaveValue(50);
   expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
@@ -478,11 +487,7 @@ test("模块设置恢复默认时说明原因，保存成功后提示消失，�
       value: { pageSize: 80 },
     }),
   );
-  await waitFor(() =>
-    expect(
-      screen.queryByText("此模块的设置无法读取，已恢复默认值。"),
-    ).toBeNull(),
-  );
+  await waitFor(() => expect(screen.queryByText(damaged)).toBeNull());
   expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
 
   await user.clear(field);
@@ -619,11 +624,18 @@ test("应用运行中收到项目包 → 列表更新并提示，可前往项目
   ).toBeVisible();
 
   queued = [
-    { status: "failed", file: "损坏.lyproj", error: "项目文件校验失败" },
+    {
+      status: "failed",
+      file: "损坏.lyproj",
+      error: {
+        key: "projects.package.checksumFailed",
+        params: { name: "portable/a.txt" },
+      },
+    },
   ];
   await emit("projects:imported");
   expect(
-    await screen.findByText("无法导入 损坏.lyproj：项目文件校验失败"),
+    await screen.findByText(/^无法导入 损坏\.lyproj：.+portable\/a\.txt$/),
   ).toBeVisible();
   expect(projectRows()).toEqual(["项目 A", "导入的项目"]);
 });

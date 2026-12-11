@@ -20,7 +20,7 @@ import {
   type Theme,
   projectsChanged,
 } from "../desktop";
-import { useI18n } from "../i18n";
+import { isLocale, rememberLanguage, useI18n, type Language } from "../i18n";
 
 const olderProjects = (next: Projects, current: Projects) =>
   next.revision < current.revision;
@@ -72,7 +72,7 @@ function useDesktopResource<K extends CommandWith<{ args: [] }>>(
   return { value, error, refresh, accept };
 }
 
-function useDesktopState() {
+function useDesktopState(onLanguage: (language: Language) => void) {
   const projects = useDesktopResource("projects_list", false, olderProjects);
   const settings = useDesktopResource("get_settings");
   const license = useDesktopResource("license_status");
@@ -119,6 +119,21 @@ function useDesktopState() {
       desktop ? await call("set_theme", { theme: next }) : { theme: next },
     );
   }
+  const savedLanguage = settings.value?.language;
+  const language: Language =
+    savedLanguage && isLocale(savedLanguage) ? savedLanguage : "system";
+  useEffect(() => {
+    if (savedLanguage === undefined) return;
+    rememberLanguage(language);
+    onLanguage(language);
+  }, [savedLanguage, language, onLanguage]);
+  async function setLanguage(next: Language) {
+    settings.accept(
+      desktop
+        ? await call("set_language", { language: next })
+        : { ...(settings.value ?? { theme }), language: next },
+    );
+  }
   const refreshLicense = license.refresh;
   const warningAt = license.value?.warningAt;
   const expiresAt = license.value?.expiresAt;
@@ -149,6 +164,8 @@ function useDesktopState() {
     update,
     theme,
     setTheme,
+    language,
+    setLanguage,
     projectBusy,
     changeProjects,
     active:
@@ -157,6 +174,7 @@ function useDesktopState() {
   };
 }
 
+const ignoreLanguage = () => {};
 const Context = createContext<ReturnType<typeof useDesktopState> | null>(null);
 export function useApp() {
   const state = useContext(Context);
@@ -164,8 +182,14 @@ export function useApp() {
   if (!state) throw new Error("缺少应用上下文");
   return state;
 }
-export function AppProvider({ children }: { children: ReactNode }) {
-  const state = useDesktopState();
+export function AppProvider({
+  onLanguage = ignoreLanguage,
+  children,
+}: {
+  onLanguage?: (language: Language) => void;
+  children: ReactNode;
+}) {
+  const state = useDesktopState(onLanguage);
   return (
     <Context.Provider value={state}>
       <ThemeProvider theme={state.theme} className="app-theme">

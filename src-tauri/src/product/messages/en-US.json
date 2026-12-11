@@ -1,0 +1,18 @@
+{
+  "example": {
+    "noteTooLong": "A note can have at most {max} characters",
+    "report": {
+      "title": "Generate sample report",
+      "step": "Compiling part {step} of {total}",
+      "writing": "Writing the report",
+      "writeFailed": "Failed to write the report: {error}",
+      "done": "Written to project “{project}”",
+      "content": "{title}\nProject: {project}\nGenerated at: {time}\nNote length: {chars} characters\n"
+    },
+    "settings": {
+      "pageSizeRange": "Items per page must be between {min} and {max}",
+      "reportTitleLength": "The report title must be {min}–{max} characters long",
+      "defaultReportTitle": "Sample report"
+    }
+  }
+}

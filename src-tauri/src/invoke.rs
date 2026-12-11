@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use std::collections::HashSet;
 use tauri::{Runtime, Wry, ipc::Invoke};
 
@@ -43,7 +44,7 @@ pub(crate) use commands;
 pub fn handler<R: Runtime>(
     framework: Commands<R>,
     product: Commands<R>,
-) -> Result<impl Fn(Invoke<R>) -> bool + Send + Sync + 'static, String> {
+) -> Result<impl Fn(Invoke<R>) -> bool + Send + Sync + 'static, Text> {
     let mut seen = HashSet::new();
     let mut duplicated: Vec<_> = framework
         .names
@@ -54,7 +55,7 @@ pub fn handler<R: Runtime>(
         .collect();
     if !duplicated.is_empty() {
         duplicated.dedup();
-        return Err(format!("命令重复注册：{}", duplicated.join("、")));
+        return Err(text!("commands.duplicated", names = duplicated.join(", ")));
     }
     let routed: HashSet<&'static str> = product.names.into_iter().collect();
     let (framework, product) = (framework.handler, product.handler);
@@ -160,7 +161,7 @@ mod tests {
         let error = handler::<MockRuntime>(commands![alpha, beta], commands![nested::alpha])
             .err()
             .unwrap();
-        assert_eq!(error, "命令重复注册：alpha");
+        assert_eq!(error.to_string(), "命令重复注册：alpha");
         let repeated = Commands::new(
             &["alpha", "nested :: alpha"],
             tauri::generate_handler![alpha],
@@ -168,6 +169,6 @@ mod tests {
         let error = handler::<MockRuntime>(repeated, commands![beta])
             .err()
             .unwrap();
-        assert_eq!(error, "命令重复注册：alpha");
+        assert_eq!(error.to_string(), "命令重复注册：alpha");
     }
 }

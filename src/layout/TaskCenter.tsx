@@ -26,8 +26,10 @@ const ended = {
 function TaskRow({ task }: { task: Task }) {
   const { projects } = useApp();
   const { cancel } = useTasks();
-  const { t } = useI18n();
+  const { t, text } = useI18n();
   const live = projects.value?.projects.find((p) => p.id === task.projectId);
+  const title = text(task.title);
+  const message = task.message === null ? null : text(task.message);
   const removed = task.projectName
     ? t("tasks.removedProject", { name: task.projectName })
     : t("tasks.removedUnnamed");
@@ -35,12 +37,12 @@ function TaskRow({ task }: { task: Task }) {
     task.projectId === null ? t("tasks.noProject") : (live?.name ?? removed);
   const status = task.status === "running" ? null : ended[task.status];
   const label = status && t(status.label);
-  const detail = status ? task.message !== label && task.message : task.step;
+  const detail = status ? message !== label && message : text(task.step);
   return (
     <li className="task-row">
       <Stack justify="space-between" wrap={false}>
         <Text className="task-title">
-          <strong>{task.title}</strong>
+          <strong>{title}</strong>
         </Text>
         {status ? (
           <StatusBadge tone={status.tone}>{label}</StatusBadge>
@@ -49,7 +51,7 @@ function TaskRow({ task }: { task: Task }) {
             size="sm"
             variant="text"
             disabled={task.cancelRequested}
-            aria-label={t("tasks.cancelTask", { title: task.title })}
+            aria-label={t("tasks.cancelTask", { title })}
             onClick={() => void cancel(task.id)}
           >
             {t(task.cancelRequested ? "tasks.cancelling" : "tasks.cancel")}
@@ -61,7 +63,7 @@ function TaskRow({ task }: { task: Task }) {
       </Text>
       {!status && (
         <Progress
-          label={t("tasks.progress", { title: task.title })}
+          label={t("tasks.progress", { title })}
           value={
             task.progress === null ? undefined : Math.round(task.progress * 100)
           }

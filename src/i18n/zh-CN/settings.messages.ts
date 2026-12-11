@@ -8,6 +8,9 @@ export const settings = defineMessages({
     system: "跟随系统",
     light: "浅色",
     dark: "深色",
+    language: "界面语言",
+    languageHint:
+      "跟随系统时按 Windows 显示语言选择，不支持的语言显示为简体中文。切换后立即生效。",
     project: {
       title: "项目设置",
       description:

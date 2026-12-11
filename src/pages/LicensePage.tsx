@@ -28,7 +28,7 @@ export function LicensePage() {
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { t, date } = useI18n();
+  const { t, date, text } = useI18n();
   const value = license.value;
   const status = value ? licenseStates[value.state] : undefined;
   const act = async (activate: boolean) => {
@@ -68,7 +68,7 @@ export function LicensePage() {
         />
         {value && (
           <>
-            <Text as="p">{value.message}</Text>
+            <Text as="p">{text(value.message)}</Text>
             <dl className="detail-list">
               {value.licenseId && (
                 <>

@@ -92,11 +92,14 @@ function Screen() {
   );
 }
 
-test("只注册中文时，系统偏好其他语言也选用中文", () => {
-  expect(Object.keys(locales)).toEqual([sourceLocale]);
+test("注册简体中文与英文，系统偏好不受支持的语言时选用中文", () => {
+  expect(Object.keys(locales)).toEqual([sourceLocale, "en-US"]);
   expect(
-    resolveLocale(Object.keys(locales), ["de-DE", "en"], sourceLocale),
+    resolveLocale(Object.keys(locales), ["de-DE", "fr"], sourceLocale),
   ).toBe("zh-CN");
+  expect(resolveLocale(Object.keys(locales), ["en-GB"], sourceLocale)).toBe(
+    "en-US",
+  );
   vi.spyOn(navigator, "languages", "get").mockReturnValue(["de-DE"]);
   render(
     <I18nProvider>
@@ -108,6 +111,38 @@ test("只注册中文时，系统偏好其他语言也选用中文", () => {
   expect(screen.getByText("1,234 个项目")).toBeVisible();
   expect(screen.getByText("上次打开 2026年12月9日 14:30")).toBeVisible();
   expect(screen.getByText("5.0 MB")).toBeVisible();
+});
+
+test("英文的复数、日期与数字按英文格式化", () => {
+  render(
+    <I18nProvider locale="en-US">
+      <Probe />
+    </I18nProvider>,
+  );
+  expect(screen.getByText("locale:en-US")).toBeVisible();
+  expect(screen.getByText("1 project")).toBeVisible();
+  expect(screen.getByText("1,234 projects")).toBeVisible();
+  expect(screen.getByText(/Dec 9, 2026, 2:30\sPM/)).toBeVisible();
+  expect(screen.getByText("1,234.5")).toBeVisible();
+  expect(screen.getByText("5.0 MB")).toBeVisible();
+});
+
+test("Rust 返回的文案按当前语言取词，参数可嵌套，原文与未知键原样显示", () => {
+  const nested = {
+    key: "tasks.projectGone",
+    params: { error: { key: "tasks.notFound" } },
+  };
+  const en = createI18n("en-US");
+  const zh = createI18n("zh-CN");
+  expect(en.text(nested)).toBe(
+    "The project this task belongs to is no longer available: Task not found",
+  );
+  expect(zh.text(nested)).toBe("任务所属的项目已不可用：找不到任务");
+  expect(en.text("os error 5")).toBe("os error 5");
+  expect(en.text({ key: "nope.missing" })).toBe("nope.missing");
+  expect(en.error({ key: "tasks.cancelled" })).toBe("Cancelled");
+  expect(en.error(new Error("boom"))).toBe("boom");
+  expect(en.error(42)).toBe("42");
 });
 
 test("注册假的第二语言后切换：文案、复数与格式化随之变化，缺键回退中文", () => {
@@ -143,7 +178,8 @@ test("注册假的第二语言后切换：文案、复数与格式化随之变�
 });
 
 test("应用按系统偏好选用已注册的语言，未注册时回到中文", () => {
-  vi.spyOn(navigator, "languages", "get").mockReturnValue(["de-AT", "en"]);
+  const languages = vi.spyOn(navigator, "languages", "get");
+  languages.mockReturnValue(["de-AT", "en"]);
   locales["de-DE"] = fakeGerman();
   window.history.replaceState(null, "", "#/projects");
   const view = render(<App />);
@@ -157,6 +193,13 @@ test("应用按系统偏好选用已注册的语言，未注册时回到中文",
   view.unmount();
 
   delete locales["de-DE"];
+  const english = render(<App />);
+  expect(
+    within(screen.getByRole("navigation")).getByText("License"),
+  ).toBeVisible();
+  english.unmount();
+
+  languages.mockReturnValue(["fr-FR"]);
   render(<App />);
   expect(
     within(screen.getByRole("navigation")).getByText("软件授权"),

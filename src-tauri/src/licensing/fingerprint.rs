@@ -2,6 +2,8 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::i18n::{Text, text};
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Fingerprint {
     pub with_firmware: bool,
@@ -9,7 +11,7 @@ pub struct Fingerprint {
 }
 
 impl Fingerprint {
-    pub fn collect(product: &str, fixed: Option<bool>) -> Result<Self, String> {
+    pub fn collect(product: &str, fixed: Option<bool>) -> Result<Self, Text> {
         let (installation, firmware) = identifiers()?;
         Self::from_identifiers(product, &installation, firmware.as_deref(), fixed)
     }
@@ -19,12 +21,13 @@ impl Fingerprint {
         installation: &str,
         firmware: Option<&str>,
         fixed: Option<bool>,
-    ) -> Result<Self, String> {
-        let installation = normalize(installation).ok_or("无法读取有效的系统安装标识")?;
+    ) -> Result<Self, Text> {
+        let installation =
+            normalize(installation).ok_or_else(|| text!("licensing.installationIdInvalid"))?;
         let firmware = firmware.and_then(normalize);
         let with_firmware = fixed.unwrap_or(firmware.is_some());
         if with_firmware && firmware.is_none() {
-            return Err("原绑定的主板标识不可读取，请联系维护人员".into());
+            return Err(text!("licensing.firmwareIdUnavailable"));
         }
         let mut hash = Sha256::new();
         for value in [
@@ -62,7 +65,7 @@ fn normalize(value: &str) -> Option<String> {
 }
 
 #[cfg(windows)]
-fn identifiers() -> Result<(String, Option<String>), String> {
+fn identifiers() -> Result<(String, Option<String>), Text> {
     use windows_sys::Win32::System::{
         Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY, RegGetValueW},
         SystemInformation::GetSystemFirmwareTable,
@@ -85,7 +88,7 @@ fn identifiers() -> Result<(String, Option<String>), String> {
         )
     };
     if result != 0 {
-        return Err("无法读取系统安装标识".into());
+        return Err(text!("licensing.installationIdUnreadable"));
     }
     let installation = String::from_utf16_lossy(
         &buffer[..buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len())],
@@ -132,6 +135,6 @@ fn firmware_uuid(data: &[u8]) -> Option<String> {
 }
 
 #[cfg(not(windows))]
-fn identifiers() -> Result<(String, Option<String>), String> {
-    Err("当前平台尚未支持授权设备绑定".into())
+fn identifiers() -> Result<(String, Option<String>), Text> {
+    Err(text!("licensing.platformUnsupported"))
 }

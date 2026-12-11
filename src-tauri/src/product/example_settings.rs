@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use crate::settings::ModuleSettings;
 use serde::{Deserialize, Serialize};
 
@@ -15,11 +16,11 @@ impl Default for ExampleSettings {
 impl ModuleSettings for ExampleSettings {
     const NAME: &'static str = "example";
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), Text> {
         if (10..=200).contains(&self.page_size) {
             Ok(())
         } else {
-            Err("每页条数范围为 10–200".into())
+            Err(text!("example.settings.pageSizeRange", min = 10, max = 200))
         }
     }
 }
@@ -32,7 +33,7 @@ pub struct ExampleProjectSettings {
 impl Default for ExampleProjectSettings {
     fn default() -> Self {
         Self {
-            report_title: "示例报告".into(),
+            report_title: text!("example.settings.defaultReportTitle").localized(),
         }
     }
 }
@@ -40,12 +41,16 @@ impl Default for ExampleProjectSettings {
 impl ModuleSettings for ExampleProjectSettings {
     const NAME: &'static str = "example-report";
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), Text> {
         let length = self.report_title.trim().chars().count();
         if (1..=40).contains(&length) {
             Ok(())
         } else {
-            Err("报告标题须为 1–40 个字符".into())
+            Err(text!(
+                "example.settings.reportTitleLength",
+                min = 1,
+                max = 40
+            ))
         }
     }
 }

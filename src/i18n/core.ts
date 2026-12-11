@@ -185,3 +185,57 @@ export function resolveLocale(
   }
   return fallback;
 }
+
+export type Text =
+  string | { key: string; params?: { [name: string]: TextArg } };
+export type TextArg = number | Text;
+export type BackendForms = { readonly other: string } & {
+  readonly [C in Exclude<PluralCategory, "other">]?: string;
+};
+export type BackendMessages = {
+  readonly [key: string]: string | BackendForms | BackendMessages;
+};
+
+export const isText = (value: unknown): value is Text =>
+  typeof value === "string" ||
+  (!!value &&
+    typeof value === "object" &&
+    typeof (value as { key?: unknown }).key === "string");
+
+const isForms = (node: object): node is BackendForms =>
+  typeof (node as { other?: unknown }).other === "string" &&
+  Object.values(node).every((form) => typeof form === "string");
+
+function lookupBackend(tree: BackendMessages | undefined, key: string) {
+  let node: unknown = tree;
+  for (const part of key.split(".")) {
+    if (!node || typeof node !== "object") return;
+    node = (node as Record<string, unknown>)[part];
+  }
+  if (typeof node === "string") return node;
+  if (node && typeof node === "object" && isForms(node)) return node;
+}
+
+export type BackendCatalog = {
+  locale: string;
+  messages: BackendMessages;
+  fallback: { locale: string; messages: BackendMessages };
+  onMissing?: (key: string, locale: string) => void;
+};
+
+export function resolveBackend(
+  catalog: BackendCatalog,
+  key: string,
+  count?: number,
+) {
+  let locale = catalog.locale;
+  let message = lookupBackend(catalog.messages, key);
+  if (message === undefined) {
+    catalog.onMissing?.(key, catalog.locale);
+    locale = catalog.fallback.locale;
+    message = lookupBackend(catalog.fallback.messages, key);
+  }
+  if (message === undefined) return key;
+  if (typeof message === "string") return message;
+  return message[pluralRules(locale).select(count ?? 0)] ?? message.other;
+}

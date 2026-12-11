@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use crate::projects::{ProjectContext, Projects};
 use serde::Serialize;
 use std::future::Future;
@@ -11,7 +12,9 @@ pub const TASKS_CHANGED: &str = "tasks:changed";
 const EMIT_INTERVAL: Duration = Duration::from_millis(200);
 const EXIT_GRACE: Duration = Duration::from_secs(3);
 const KEEP_FINISHED: usize = 50;
-const CANCELLED: &str = "已取消";
+fn cancelled_text() -> Text {
+    text!("tasks.cancelled")
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -26,14 +29,14 @@ pub enum TaskStatus {
 #[serde(rename_all = "camelCase")]
 pub struct TaskInfo {
     pub id: u64,
-    pub title: String,
+    pub title: Text,
     pub module: String,
     pub project_id: Option<String>,
     pub project_name: Option<String>,
     pub status: TaskStatus,
     pub progress: Option<f64>,
-    pub step: String,
-    pub message: Option<String>,
+    pub step: Text,
+    pub message: Option<Text>,
     pub cancel_requested: bool,
     pub started_at: String,
     pub finished_at: Option<String>,
@@ -47,7 +50,7 @@ pub struct Snapshot {
 
 pub struct NewTask {
     pub module: &'static str,
-    pub title: String,
+    pub title: Text,
     pub project_id: Option<String>,
 }
 
@@ -91,17 +94,17 @@ fn now() -> String {
     chrono::Local::now().to_rfc3339()
 }
 
-fn failure_text(error: JoinError) -> String {
+fn failure_text(error: JoinError) -> Text {
     if !error.is_panic() {
-        return format!("任务被中止：{error}");
+        return text!("tasks.aborted", error = error.to_string());
     }
     let payload = error.into_panic();
     let reason = payload
         .downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "未知原因".into());
-    format!("任务异常终止：{reason}")
+        .map(|s| Text::from(*s))
+        .or_else(|| payload.downcast_ref::<String>().map(Text::from))
+        .unwrap_or_else(|| text!("tasks.unknownReason"));
+    text!("tasks.panicked", reason = reason)
 }
 
 impl Tasks {
@@ -129,17 +132,17 @@ impl Tasks {
         self.registry().snapshot()
     }
 
-    pub fn start<F, Fut>(&self, task: NewTask, body: F) -> Result<u64, String>
+    pub fn start<F, Fut>(&self, task: NewTask, body: F) -> Result<u64, Text>
     where
         F: FnOnce(TaskHandle) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<String, String>> + Send + 'static,
+        Fut: Future<Output = Result<Text, Text>> + Send + 'static,
     {
         let project = task
             .project_id
             .as_deref()
             .map(|id| self.0.projects.context(id))
             .transpose()
-            .map_err(|e| format!("无法在该项目中启动任务：{e}"))?;
+            .map_err(|e| text!("tasks.projectUnavailable", error = e))?;
         let project_id = project.as_ref().map(|p| p.id().to_owned());
         let cancel = CancellationToken::new();
         let id = {
@@ -157,7 +160,7 @@ impl Tasks {
                         project_name: project.as_ref().map(|p| p.name().to_owned()),
                         status: TaskStatus::Running,
                         progress: None,
-                        step: String::new(),
+                        step: Text::Raw(String::new()),
                         message: None,
                         cancel_requested: false,
                         started_at: now(),
@@ -184,14 +187,14 @@ impl Tasks {
         Ok(id)
     }
 
-    fn finish(&self, id: u64, outcome: Result<Result<String, String>, JoinError>) {
+    fn finish(&self, id: u64, outcome: Result<Result<Text, Text>, JoinError>) {
         let mut registry = self.registry();
         let Some(entry) = registry.entries.iter_mut().find(|e| e.info.id == id) else {
             return;
         };
         let (status, message) = match outcome {
             Ok(Ok(message)) => (TaskStatus::Succeeded, message),
-            Ok(Err(_)) if entry.cancel.is_cancelled() => (TaskStatus::Cancelled, CANCELLED.into()),
+            Ok(Err(_)) if entry.cancel.is_cancelled() => (TaskStatus::Cancelled, cancelled_text()),
             Ok(Err(error)) => (TaskStatus::Failed, error),
             Err(error) => {
                 let message = failure_text(error);
@@ -219,13 +222,13 @@ impl Tasks {
         self.commit(&mut registry);
     }
 
-    pub fn cancel(&self, id: u64) -> Result<Snapshot, String> {
+    pub fn cancel(&self, id: u64) -> Result<Snapshot, Text> {
         let mut registry = self.registry();
         let entry = registry
             .entries
             .iter_mut()
             .find(|e| e.info.id == id)
-            .ok_or("找不到任务")?;
+            .ok_or_else(|| text!("tasks.notFound"))?;
         if entry.info.status == TaskStatus::Running && !entry.info.cancel_requested {
             entry.cancel.cancel();
             entry.info.cancel_requested = true;
@@ -250,7 +253,7 @@ impl Tasks {
     fn running_titles(&self) -> Vec<String> {
         self.registry()
             .running()
-            .map(|e| e.info.title.clone())
+            .map(|e| e.info.title.to_string())
             .collect()
     }
 
@@ -306,7 +309,7 @@ pub struct TaskHandle {
 }
 
 impl TaskHandle {
-    pub fn progress(&self, ratio: Option<f64>, step: impl Into<String>) {
+    pub fn progress(&self, ratio: Option<f64>, step: impl Into<Text>) {
         let mut registry = self.tasks.registry();
         let Some(entry) = registry
             .entries
@@ -320,9 +323,9 @@ impl TaskHandle {
         self.tasks.commit(&mut registry);
     }
 
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), Text> {
         if self.cancel.is_cancelled() {
-            Err(CANCELLED.into())
+            Err(cancelled_text())
         } else {
             Ok(())
         }
@@ -332,21 +335,24 @@ impl TaskHandle {
         self.cancel.cancelled().await
     }
 
-    pub async fn sleep(&self, duration: Duration) -> Result<(), String> {
+    pub async fn sleep(&self, duration: Duration) -> Result<(), Text> {
         tokio::select! {
             biased;
-            _ = self.cancelled() => Err(CANCELLED.into()),
+            _ = self.cancelled() => Err(cancelled_text()),
             _ = tokio::time::sleep(duration) => Ok(()),
         }
     }
 
-    pub fn project(&self) -> Result<ProjectContext, String> {
-        let id = self.project_id.as_deref().ok_or("任务未绑定项目")?;
+    pub fn project(&self) -> Result<ProjectContext, Text> {
+        let id = self
+            .project_id
+            .as_deref()
+            .ok_or_else(|| text!("tasks.noProject"))?;
         self.tasks
             .0
             .projects
             .context(id)
-            .map_err(|e| format!("任务所属的项目已不可用：{e}"))
+            .map_err(|e| text!("tasks.projectGone", error = e))
     }
 }
 
@@ -382,7 +388,7 @@ pub fn tasks_list(tasks: State<'_, Tasks>) -> Snapshot {
 }
 
 #[tauri::command]
-pub fn tasks_cancel(tasks: State<'_, Tasks>, id: u64) -> Result<Snapshot, String> {
+pub fn tasks_cancel(tasks: State<'_, Tasks>, id: u64) -> Result<Snapshot, Text> {
     tasks.cancel(id)
 }
 
@@ -442,7 +448,7 @@ mod tests {
         let running = info(&tasks, id);
         assert_eq!(running.status, TaskStatus::Running);
         assert_eq!(
-            (running.progress, running.step.as_str()),
+            (running.progress, running.step.to_string().as_str()),
             (Some(0.5), "第 2 步")
         );
         assert!(running.finished_at.is_none());
@@ -451,7 +457,10 @@ mod tests {
         release.send(()).unwrap();
         let done = tasks.wait(id).await;
         assert_eq!(done.status, TaskStatus::Succeeded);
-        assert_eq!(done.message.as_deref(), Some("完成"));
+        assert_eq!(
+            done.message.as_ref().map(ToString::to_string).as_deref(),
+            Some("完成")
+        );
         assert!(done.finished_at.is_some());
 
         let failed = tasks
@@ -459,7 +468,10 @@ mod tests {
             .unwrap();
         let failed = tasks.wait(failed).await;
         assert_eq!(failed.status, TaskStatus::Failed);
-        assert_eq!(failed.message.as_deref(), Some("磁盘已满"));
+        assert_eq!(
+            failed.message.as_ref().map(ToString::to_string).as_deref(),
+            Some("磁盘已满")
+        );
 
         let snapshot = tasks.snapshot();
         assert_eq!(snapshot.tasks.len(), 2);
@@ -483,7 +495,7 @@ mod tests {
         assert_eq!(tasks.cancel(id).unwrap().revision, revision);
         let cancelled = tasks.wait(id).await;
         assert_eq!(cancelled.status, TaskStatus::Cancelled);
-        assert_eq!(cancelled.message.as_deref(), Some(CANCELLED));
+        assert_eq!(cancelled.message, Some(cancelled_text()));
 
         let (go, gate) = oneshot::channel::<()>();
         let stubborn = tasks
@@ -512,7 +524,7 @@ mod tests {
             .unwrap();
         let broken = tasks.wait(broken).await;
         assert_eq!(broken.status, TaskStatus::Failed);
-        assert!(broken.message.unwrap().contains("示例故障"));
+        assert!(broken.message.unwrap().to_string().contains("示例故障"));
         assert_eq!(info(&tasks, survivor).status, TaskStatus::Running);
         go.send(()).unwrap();
         assert_eq!(tasks.wait(survivor).await.status, TaskStatus::Succeeded);
@@ -532,14 +544,17 @@ mod tests {
                 let project = task.project()?;
                 let dir = project.portable_dir("test").map_err(|e| e.to_string())?;
                 fs::write(dir.join("out.txt"), "结果").map_err(|e| e.to_string())?;
-                Ok(project.id().to_owned())
+                Ok(project.id().into())
             })
             .unwrap();
         projects.switch(b.id()).unwrap();
         go.send(()).unwrap();
         let done = tasks.wait(id).await;
         assert_eq!(done.status, TaskStatus::Succeeded);
-        assert_eq!(done.message.as_deref(), Some(a.id()));
+        assert_eq!(
+            done.message.as_ref().map(ToString::to_string).as_deref(),
+            Some(a.id())
+        );
         assert_eq!(done.project_id.as_deref(), Some(a.id()));
         assert_eq!(done.project_name.as_deref(), Some("A"));
         assert!(a.portable_dir("test").unwrap().join("out.txt").exists());
@@ -557,12 +572,12 @@ mod tests {
         go.send(()).unwrap();
         let failed = tasks.wait(id).await;
         assert_eq!(failed.status, TaskStatus::Failed);
-        assert!(failed.message.unwrap().contains("项目已不可用"));
+        assert!(failed.message.unwrap().to_string().contains("项目已不可用"));
 
         let before = tasks.snapshot().revision;
         assert!(
             tasks
-                .start(task(Some(a.id())), |_| async { Ok(String::new()) })
+                .start(task(Some(a.id())), |_| async { Ok(Text::from("")) })
                 .is_err()
         );
         assert_eq!(tasks.snapshot().revision, before);
@@ -630,7 +645,7 @@ mod tests {
         let stubborn = tasks
             .start(task(None), move |_| async move {
                 let _ = tokio::task::spawn_blocking(move || stuck.recv()).await;
-                Ok(String::new())
+                Ok(Text::from(""))
             })
             .unwrap();
         let started = std::time::Instant::now();

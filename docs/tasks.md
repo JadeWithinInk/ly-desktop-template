@@ -17,9 +17,11 @@
 | 状态 | 含义 | 结束信息 |
 | --- | --- | --- |
 | `running` | 进行中，可取消 | — |
-| `succeeded` | 任务体返回 `Ok` | 返回的文字，例如“已写入项目「A」” |
+| `succeeded` | 任务体返回 `Ok` | 返回的文案，例如“已写入项目「A」” |
 | `failed` | 任务体返回 `Err`，或 panic | 错误原因 |
 | `cancelled` | 取消请求后任务体返回 `Err` | “已取消” |
+
+任务的标题、当前步骤和结束信息都是 [`Text`](../src-tauri/src/i18n/mod.rs)，序列化为 `{ key, params }`，界面按当前语言取词，切换语言后已显示的任务随之切换。文案用 `text!("区域.键", 参数 = 值)` 构造，写进 `src-tauri/src/product/messages/` 下的 `zh-CN.json` 与 `en-US.json`，见[界面文案与多语言](i18n.md#rust产出可翻译的文案)。
 
 已结束的任务留在列表中，直到用户点击“清除已结束”。超过 50 条时自动丢弃最早结束的记录。
 
@@ -28,18 +30,22 @@
 业务命令从 `State<Tasks>` 启动任务，立即返回任务编号。项目编号由页面传入，与[项目备注](projects.md#业务模块读写项目数据)的保存命令一样，避免发起后、执行前切换项目导致写错项目。不属于项目的任务传 `None`。
 
 ```rust
+use crate::i18n::{Text, text};
 use crate::tasks::{NewTask, TaskHandle, Tasks};
 
-async fn import_batch(task: TaskHandle, files: Vec<PathBuf>) -> Result<String, String> {
+async fn import_batch(task: TaskHandle, files: Vec<PathBuf>) -> Result<Text, Text> {
     let total = files.len();
     for (index, file) in files.iter().enumerate() {
         task.check()?;
-        task.progress(Some(index as f64 / total as f64), format!("正在导入第 {} 个文件", index + 1));
+        task.progress(
+            Some(index as f64 / total as f64),
+            text!("recipes.import.step", index = index + 1),
+        );
         let project = task.project()?;
-        let target = project.portable_dir(MODULE).map_err(|e| e.to_string())?;
+        let target = project.portable_dir(MODULE).map_err(Text::from)?;
         // 读取 file，写入 target
     }
-    Ok(format!("已导入 {total} 个文件"))
+    Ok(text!("recipes.import.done", total = total))
 }
 
 #[tauri::command]
@@ -47,11 +53,11 @@ pub fn recipe_import(
     tasks: State<'_, Tasks>,
     project_id: String,
     files: Vec<PathBuf>,
-) -> Result<u64, String> {
+) -> Result<u64, Text> {
     tasks.start(
         NewTask {
             module: MODULE,
-            title: "导入配方".into(),
+            title: text!("recipes.import.title"),
             project_id: Some(project_id),
         },
         move |task| import_batch(task, files),
@@ -59,15 +65,15 @@ pub fn recipe_import(
 }
 ```
 
-项目编号无效时 `start` 返回错误，不会登记任务。
+项目编号无效时 `start` 返回错误，不会登记任务。`recipes.import.title`、`recipes.import.step`、`recipes.import.done` 要同时写进两份消息表。任务体返回 `Result<Text, Text>`；内部的 `io::Error` 等用 `Text::from` 转换，`?` 可以把 `String` 转为不翻译的原文，只用于第三方库或系统返回的说明。
 
 | `TaskHandle` 方法 | 用途 |
 | --- | --- |
-| `progress(Some(比例), 步骤)` | 报告 0–1 的进度和当前步骤；`None` 表示进度不确定 |
-| `check()` | 已请求取消时返回 `Err("已取消")`，配合 `?` 使用 |
-| `sleep(时长).await` | 可被取消打断的等待 |
+| `progress(Some(比例), 步骤)` | 报告 0–1 的进度和当前步骤（`impl Into<Text>`，通常是 `text!(...)`）；`None` 表示进度不确定 |
+| `check()` | 已请求取消时返回 `Err(Text)`（“已取消”），配合 `?` 使用 |
+| `sleep(时长).await` | 可被取消打断的等待，被取消时返回同样的 `Err(Text)` |
 | `cancelled().await` | 等待取消请求，可与其他 future 一起 `select!` |
-| `project()` | 按启动时的编号取得 `ProjectContext` |
+| `project()` | 按启动时的编号取得 `ProjectContext`，失败返回 `Err(Text)` |
 
 `progress` 可以频繁调用，推送给界面时会合并。
 
@@ -104,16 +110,16 @@ MCP 工具通过 `self.tasks()` 启动任务，用法与业务命令相同。耗
 fn generate_report(&self) -> String {
     let task = NewTask {
         module: MODULE,
-        title: "生成报告".into(),
+        title: text!("recipes.report.title"),
         project_id: self.current_project().map(|p| p.id),
     };
     self.tasks()
-        .start(task, |task| async move { /* … */ Ok("完成".into()) })
-        .map_or_else(|error| error, |id| format!("已开始，任务编号 {id}"))
+        .start(task, |task| async move { /* … */ Ok(text!("recipes.report.done")) })
+        .map_or_else(|error| error.to_string(), |id| format!("已开始，任务编号 {id}"))
 }
 ```
 
-由 MCP 启动的任务同样显示在标题栏中。需要让客户端查询进度时，产品可以再注册一个读取 `self.tasks().snapshot()` 的工具。
+工具的返回值是写给 MCP 客户端的字符串，`Text` 的 `to_string()` 固定按简体中文渲染。由 MCP 启动的任务同样显示在标题栏中，标题与步骤按界面语言显示。需要让客户端查询进度时，产品可以再注册一个读取 `self.tasks().snapshot()` 的工具。
 
 ## 示例
 

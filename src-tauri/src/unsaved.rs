@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use serde::Serialize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -109,9 +110,9 @@ impl Unsaved {
 
     /// Rust 侧发起会替换当前项目或丢弃界面状态的操作前调用，界面有未保存修改时拒绝。
     #[allow(dead_code)]
-    pub fn ensure_saved(&self) -> Result<(), String> {
+    pub fn ensure_saved(&self) -> Result<(), Text> {
         if self.dirty() {
-            Err("界面中有未保存的修改，请先在应用中保存或放弃后再试".into())
+            Err(text!("unsaved.pending"))
         } else {
             Ok(())
         }
@@ -217,7 +218,7 @@ pub async fn window_close_resolve(
     state: State<'_, Unsaved>,
     request: u64,
     proceed: bool,
-) -> Result<(), String> {
+) -> Result<(), Text> {
     if state.guard().resolve(request, proceed) {
         tracing::info!(request, "已确认关闭窗口");
         close(&window);

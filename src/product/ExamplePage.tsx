@@ -143,7 +143,7 @@ function ExampleReport({ projectId }: { projectId: string }) {
   const [report, setReport] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
-  const { t } = useI18n();
+  const { t, text } = useI18n();
   const task = tasks.find(
     (t) => t.module === "example-note" && t.projectId === projectId,
   );
@@ -193,7 +193,7 @@ function ExampleReport({ projectId }: { projectId: string }) {
             <Text as="p" variant="label" muted>
               {running.cancelRequested
                 ? t("example.report.cancelling")
-                : running.step}
+                : text(running.step)}
             </Text>
           </>
         ) : report ? (

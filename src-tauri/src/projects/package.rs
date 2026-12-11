@@ -1,5 +1,6 @@
 use super::migration::{parse_version, version_of};
 use super::{Project, check_real, invalid, new_project};
+use crate::i18n::text;
 use crate::settings::{Migration, migrate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -67,7 +68,7 @@ fn check_path(s: &str) -> io::Result<()> {
         || s.split('/').count() > 32
         || !s.split('/').all(valid_part)
     {
-        return Err(invalid(format!("项目资源路径无效：{s}")));
+        return Err(invalid(text!("projects.package.pathInvalid", path = s)));
     }
     Ok(())
 }
@@ -77,14 +78,14 @@ fn files_in(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     let mut stack = vec![("portable".to_owned(), root.join("portable"))];
     while let Some((prefix, dir)) = stack.pop() {
         if !check_real(&dir)?.is_dir() {
-            return Err(invalid("项目资源目录不可用"));
+            return Err(invalid(text!("projects.portableUnavailable")));
         }
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             let name = entry
                 .file_name()
                 .into_string()
-                .map_err(|_| invalid("项目文件名编码无效"))?;
+                .map_err(|_| invalid(text!("projects.package.nameEncoding")))?;
             let relative = format!("{prefix}/{name}");
             check_path(&relative)?;
             let path = entry.path();
@@ -94,10 +95,10 @@ fn files_in(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
             } else if meta.is_file() {
                 found.push((relative, path));
                 if found.len() > MAX_FILES {
-                    return Err(invalid("项目文件过多"));
+                    return Err(invalid(text!("projects.package.tooManyFiles")));
                 }
             } else {
-                return Err(invalid("项目资源须为目录或普通文件"));
+                return Err(invalid(text!("projects.package.resourceKind")));
             }
         }
     }
@@ -116,7 +117,7 @@ fn copy_bytes(reader: &mut impl Read, writer: &mut impl Write, limit: u64) -> io
         }
         total += n as u64;
         if total > limit {
-            return Err(invalid("项目内容超出允许大小"));
+            return Err(invalid(text!("projects.package.tooLarge")));
         }
         writer.write_all(&buf[..n])?;
         hash.update(&buf[..n]);
@@ -134,7 +135,10 @@ fn copy_bytes(reader: &mut impl Read, writer: &mut impl Write, limit: u64) -> io
 
 fn create_resource(root: &Path, relative: &str) -> io::Result<File> {
     let path = root.join(relative);
-    fs::create_dir_all(path.parent().ok_or_else(|| invalid("项目资源缺少父目录"))?)?;
+    fs::create_dir_all(
+        path.parent()
+            .ok_or_else(|| invalid(text!("projects.package.resourceNoParent")))?,
+    )?;
     File::create_new(path)
 }
 
@@ -175,7 +179,7 @@ pub(super) fn pack(root: &Path, project: Project, output: &mut File) -> io::Resu
     };
     let manifest = serde_json::to_vec(&manifest)?;
     if manifest.len() as u64 > MANIFEST_LIMIT {
-        return Err(invalid("项目包清单过大"));
+        return Err(invalid(text!("projects.package.manifestTooLarge")));
     }
     writer.write_all(&manifest)?;
     writer.finish()?;
@@ -185,26 +189,30 @@ pub(super) fn pack(root: &Path, project: Project, output: &mut File) -> io::Resu
 fn read_manifest(raw: &[u8]) -> io::Result<Manifest> {
     let value: Value = serde_json::from_slice(raw)?;
     if value.get("format").and_then(Value::as_str) != Some(FORMAT) {
-        return Err(invalid("不是本应用的项目包"));
+        return Err(invalid(text!("projects.package.foreign")));
     }
-    let version = parse_version(value.get("version")).ok_or_else(|| invalid("项目包版本无效"))?;
+    let version = parse_version(value.get("version"))
+        .ok_or_else(|| invalid(text!("projects.package.versionInvalid")))?;
     let supported = version_of(MIGRATIONS);
     if version > supported {
-        return Err(invalid(format!(
-            "项目包来自更高版本的应用（包格式版本 {version}，本应用支持 {supported}）。请升级应用后再导入"
+        return Err(invalid(text!(
+            "projects.package.newer",
+            version = version,
+            supported = supported
         )));
     }
-    let value = migrate(value, version, MIGRATIONS).map_err(invalid)?;
+    let value = migrate(value, version, MIGRATIONS)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     Ok(serde_json::from_value(value)?)
 }
 
 pub(super) fn unpack(path: &Path, destination: &Path) -> io::Result<Project> {
     let mut archive = ZipArchive::new(File::open(path)?)?;
     if archive.has_duplicate_names() {
-        return Err(invalid("项目包包含重复文件"));
+        return Err(invalid(text!("projects.package.duplicate")));
     }
     if archive.len() > MAX_FILES + 1 {
-        return Err(invalid("项目包文件过多"));
+        return Err(invalid(text!("projects.package.tooManyEntries")));
     }
     let manifest: Manifest = {
         let mut raw = Vec::new();
@@ -213,12 +221,12 @@ pub(super) fn unpack(path: &Path, destination: &Path) -> io::Result<Project> {
             .take(MANIFEST_LIMIT + 1)
             .read_to_end(&mut raw)?;
         if raw.len() as u64 > MANIFEST_LIMIT {
-            return Err(invalid("项目包清单过大"));
+            return Err(invalid(text!("projects.package.manifestTooLarge")));
         }
         read_manifest(&raw)?
     };
     if archive.len() != manifest.files.len() + 1 {
-        return Err(invalid("项目包内容与清单不一致"));
+        return Err(invalid(text!("projects.package.mismatch")));
     }
     let project = new_project(manifest.name, manifest.description)?;
     let mut remaining = MAX_BYTES;
@@ -227,7 +235,7 @@ pub(super) fn unpack(path: &Path, destination: &Path) -> io::Result<Project> {
     for (name, entry) in manifest.files {
         check_path(&name)?;
         if !names.insert(name.to_uppercase()) {
-            return Err(invalid("项目包文件名在 Windows 上冲突"));
+            return Err(invalid(text!("projects.package.nameConflict")));
         }
         let mut file = archive.by_name(&name)?;
         if !file.is_file()
@@ -237,7 +245,10 @@ pub(super) fn unpack(path: &Path, destination: &Path) -> io::Result<Project> {
             || file.size() != entry.bytes
             || entry.bytes > remaining
         {
-            return Err(invalid(format!("文件类型或大小不符合清单：{name}")));
+            return Err(invalid(text!(
+                "projects.package.entryMismatch",
+                name = &name
+            )));
         }
         let actual = copy_bytes(
             &mut file,
@@ -245,7 +256,10 @@ pub(super) fn unpack(path: &Path, destination: &Path) -> io::Result<Project> {
             entry.bytes,
         )?;
         if actual.bytes != entry.bytes || actual.sha256 != entry.sha256 {
-            return Err(invalid(format!("项目文件校验失败：{name}")));
+            return Err(invalid(text!(
+                "projects.package.checksumFailed",
+                name = &name
+            )));
         }
         remaining -= actual.bytes;
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::{Text, text};
 use grantmint_offline::{
     ActivationChallenge, ActivationResponse, DeviceChallenge, SyncClock, VerificationState,
 };
@@ -32,13 +33,13 @@ impl Exchange {
         )
     }
 
-    fn post<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T, String> {
+    fn post<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T, Text> {
         let client = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(5))
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .map_err(|_| "无法初始化授权网络客户端")?;
+            .map_err(|_| text!("licensing.clientFailed"))?;
         let response = client
             .post(format!(
                 "{}{}",
@@ -47,31 +48,32 @@ impl Exchange {
             ))
             .json(body)
             .send()
-            .map_err(|_| "无法连接授权服务器，已有离线授权保持不变")?;
+            .map_err(|_| text!("licensing.connectFailed"))?;
         if !response.status().is_success() {
-            return Err(format!(
-                "授权服务器拒绝请求（HTTP {}），请核对授权或联系管理员",
-                response.status().as_u16()
+            return Err(text!(
+                "licensing.serverRejected",
+                status = response.status().as_u16()
             ));
         }
         if response.content_length().is_some_and(|size| size > 131072) {
-            return Err("授权响应过大".into());
+            return Err(text!("licensing.responseTooLarge"));
         }
         let mut bytes = Vec::new();
         response
             .take(131073)
             .read_to_end(&mut bytes)
-            .map_err(|_| "授权响应读取失败")?;
+            .map_err(|_| text!("licensing.responseReadFailed"))?;
         if bytes.len() > 131072 {
-            return Err("授权响应过大".into());
+            return Err(text!("licensing.responseTooLarge"));
         }
-        let value = grantmint_offline::parse_strict_json(&bytes).map_err(|_| "授权响应格式无效")?;
-        serde_json::from_value(value).map_err(|_| "授权响应字段无效".into())
+        let value = grantmint_offline::parse_strict_json(&bytes)
+            .map_err(|_| text!("licensing.responseFormatInvalid"))?;
+        serde_json::from_value(value).map_err(|_| text!("licensing.responseFieldsInvalid"))
     }
 
-    fn activate(&self, license_id: &str, activation_secret: &str) -> Result<OfflineBundle, String> {
+    fn activate(&self, license_id: &str, activation_secret: &str) -> Result<OfflineBundle, Text> {
         if self.previous.is_some() {
-            return Err("本机已有授权，请使用更新授权".into());
+            return Err(text!("licensing.alreadyActivated"));
         }
         if uuid::Uuid::parse_str(license_id)
             .map(|id| id.to_string())
@@ -83,7 +85,7 @@ impl Exchange {
                 .bytes()
                 .all(|byte| byte.is_ascii_hexdigit())
         {
-            return Err("请输入有效授权 UUID 和 64 位激活秘密".into());
+            return Err(text!("licensing.activationInputInvalid"));
         }
         let identity = DeviceIdentity::from_seed(self.identity.seed);
         let challenge: ActivationChallenge = self.post(
@@ -103,7 +105,7 @@ impl Exchange {
             &identity,
             self.current_time(),
         )
-        .map_err(|_| "激活挑战与本机身份不一致或已过期")?;
+        .map_err(|_| text!("licensing.activationChallengeInvalid"))?;
         let response: ActivationResponse = self.post(
             "/v2/licenses/activate",
             &json!({
@@ -122,15 +124,23 @@ impl Exchange {
             &identity,
             self.current_time(),
         )
-        .map_err(|error| format!("激活签名验证失败：{error}"))?;
+        .map_err(|error| {
+            text!(
+                "licensing.activationVerifyFailed",
+                error = error.to_string()
+            )
+        })?;
         Ok(OfflineBundle {
             token: response.token,
             state: verification.state,
         })
     }
 
-    fn sync(&self) -> Result<OfflineBundle, String> {
-        let bundle = self.previous.as_ref().ok_or("尚未激活，请先激活授权")?;
+    fn sync(&self) -> Result<OfflineBundle, Text> {
+        let bundle = self
+            .previous
+            .as_ref()
+            .ok_or_else(|| text!("licensing.notActivated"))?;
         let identity = DeviceIdentity::from_seed(self.identity.seed);
         let expected = self.expected(&bundle.state.license_id);
         let challenge: DeviceChallenge = self.post(
@@ -150,7 +160,7 @@ impl Exchange {
             &identity,
             self.current_time(),
         )
-        .map_err(|_| "更新授权挑战与本机不一致或已过期")?;
+        .map_err(|_| text!("licensing.syncChallengeInvalid"))?;
         let response: ActivationResponse = self.post(
             "/v2/licenses/sync",
             &json!({
@@ -175,15 +185,18 @@ impl Exchange {
                 monotonic_elapsed_seconds: self.started.elapsed().as_secs(),
             },
         )
-        .map_err(|error| format!("续期验证失败，保留原证书：{error}"))?;
+        .map_err(|error| text!("licensing.syncVerifyFailed", error = error.to_string()))?;
         Ok(OfflineBundle {
             token: response.token,
             state: verified.state,
         })
     }
 
-    fn acknowledge(&self) -> Result<(), String> {
-        let bundle = self.previous.as_ref().ok_or("授权尚未保存")?;
+    fn acknowledge(&self) -> Result<(), Text> {
+        let bundle = self
+            .previous
+            .as_ref()
+            .ok_or_else(|| text!("licensing.notSaved"))?;
         let identity = DeviceIdentity::from_seed(self.identity.seed);
         let expected = self.expected(&bundle.state.license_id);
         let challenge: DeviceChallenge = self.post(
@@ -205,7 +218,7 @@ impl Exchange {
             &bundle.state,
             self.current_time(),
         )
-        .map_err(|_| "确认挑战与已保存证书不一致")?;
+        .map_err(|_| text!("licensing.ackChallengeInvalid"))?;
         let response: Value = self.post(
             "/v2/licenses/acknowledgements",
             &json!({
@@ -218,7 +231,7 @@ impl Exchange {
             }),
         )?;
         if response["serial"].as_str() != Some(&bundle.state.serial) {
-            return Err("服务器确认序号不一致".into());
+            return Err(text!("licensing.ackSerialMismatch"));
         }
         Ok(())
     }
@@ -238,15 +251,15 @@ fn same_version(a: Option<&OfflineBundle>, b: Option<&OfflineBundle>) -> bool {
 }
 
 impl LicenseManager {
-    fn exchange(&self, activation: bool) -> Result<Exchange, String> {
+    fn exchange(&self, activation: bool) -> Result<Exchange, Text> {
         self.check_storage_identity()?;
         self.check_storage_certificate()?;
         self.check_fingerprint()?;
         if self.recovery.is_some() {
-            return Err("本地状态损坏，不能自动重建可信版本；请联系维护人员".into());
+            return Err(text!("licensing.stateCorrupted"));
         }
         if activation && (self.saved.bundle.is_some() || self.anchor.accepted.is_some()) {
-            return Err("本机已有授权，请使用更新授权；不能覆盖既有绑定".into());
+            return Err(text!("licensing.cannotOverwrite"));
         }
         if let Some(bundle) = self.saved.bundle.as_ref() {
             self.check_highwater(&bundle.state)?;
@@ -261,14 +274,14 @@ impl LicenseManager {
         })
     }
 
-    fn install(&mut self, exchange: &Exchange, bundle: OfflineBundle) -> Result<Exchange, String> {
+    fn install(&mut self, exchange: &Exchange, bundle: OfflineBundle) -> Result<Exchange, Text> {
         if !same_version(exchange.previous.as_ref(), self.saved.bundle.as_ref()) {
-            return Err("授权已被另一操作更新，请重试".into());
+            return Err(text!("licensing.concurrentUpdate"));
         }
         self.check_storage_identity()?;
         self.check_storage_certificate()?;
         if self.recovery.is_some() {
-            return Err("本地状态已标记损坏，取消联网结果保存".into());
+            return Err(text!("licensing.savingCancelled"));
         }
         self.check_fingerprint()?;
         self.check_highwater(&bundle.state)?;
@@ -286,9 +299,9 @@ impl LicenseManager {
             now,
             0,
         )
-        .map_err(|error| format!("落盘前授权验证失败：{error}"))?;
+        .map_err(|error| text!("licensing.preSaveVerifyFailed", error = error.to_string()))?;
         if !verified.status.allows_new_work() {
-            return Err("授权在保存前已到期，保留原状态".into());
+            return Err(text!("licensing.expiredBeforeSave"));
         }
         self.persist_bundle(OfflineBundle {
             token: bundle.token,
@@ -297,7 +310,7 @@ impl LicenseManager {
         self.exchange(false)
     }
 
-    fn persist_bundle(&mut self, bundle: OfflineBundle) -> Result<(), String> {
+    fn persist_bundle(&mut self, bundle: OfflineBundle) -> Result<(), Text> {
         self.check_highwater(&bundle.state)?;
         let mut anchor = self.anchor.clone();
         anchor.max_time = anchor.max_time.max(bundle.state.max_seen_time);
@@ -308,7 +321,7 @@ impl LicenseManager {
         self.store.write("state.bin", &next)?;
         if let Err(error) = self.persist_anchor(anchor) {
             if self.store.write("state.bin", &self.saved).is_err() {
-                self.recovery = Some("证书事务回滚失败，请联系维护人员".into());
+                self.recovery = Some(text!("licensing.rollbackFailed"));
             }
             return Err(error);
         }
@@ -317,16 +330,14 @@ impl LicenseManager {
     }
 
     #[cfg(test)]
-    pub fn install_test_fixture(&mut self, bundle: OfflineBundle) -> Result<(), String> {
+    pub fn install_test_fixture(&mut self, bundle: OfflineBundle) -> Result<(), Text> {
         self.persist_bundle(bundle)
     }
 }
 
 fn delivery_status(mut status: LicenseStatus, confirmed: bool) -> LicenseStatus {
     if !confirmed {
-        status
-            .message
-            .push_str("；证书已安全保存，但服务器尚未确认领取，下次更新授权时将重试确认");
+        status.message = text!("licensing.unacknowledged", status = status.message);
     }
     status
 }
@@ -335,10 +346,12 @@ static NETWORK: Mutex<()> = Mutex::new(());
 pub async fn license_activate(
     license_id: String,
     activation_secret: String,
-) -> Result<LicenseStatus, String> {
+) -> Result<LicenseStatus, Text> {
     tauri::async_runtime::spawn_blocking(move || {
         let secret = Zeroizing::new(activation_secret);
-        let _network = NETWORK.try_lock().map_err(|_| "已有授权联网操作正在进行")?;
+        let _network = NETWORK
+            .try_lock()
+            .map_err(|_| text!("licensing.networkBusy"))?;
         let exchange = with_manager(|manager| manager.exchange(true))?;
         let bundle = exchange.activate(license_id.trim(), secret.trim())?;
         let ack_exchange = with_manager(|manager| manager.install(&exchange, bundle))?;
@@ -346,11 +359,13 @@ pub async fn license_activate(
         with_manager(|manager| Ok(delivery_status(manager.status(), ack.is_ok())))
     })
     .await
-    .map_err(|_| "激活任务失败".to_string())?
+    .map_err(|_| text!("licensing.activateTaskFailed"))?
 }
-pub async fn license_sync() -> Result<LicenseStatus, String> {
+pub async fn license_sync() -> Result<LicenseStatus, Text> {
     tauri::async_runtime::spawn_blocking(|| {
-        let _network = NETWORK.try_lock().map_err(|_| "已有授权联网操作正在进行")?;
+        let _network = NETWORK
+            .try_lock()
+            .map_err(|_| text!("licensing.networkBusy"))?;
         let exchange = with_manager(|manager| manager.exchange(false))?;
         let bundle = exchange.sync()?;
         let ack_exchange = with_manager(|manager| manager.install(&exchange, bundle))?;
@@ -358,5 +373,5 @@ pub async fn license_sync() -> Result<LicenseStatus, String> {
         with_manager(|manager| Ok(delivery_status(manager.status(), ack.is_ok())))
     })
     .await
-    .map_err(|_| "更新授权任务失败".to_string())?
+    .map_err(|_| text!("licensing.syncTaskFailed"))?
 }
