@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { NavigationDrawer, Select, useSnackbar } from "qing-steel";
 import { useApp } from "../app/state";
+import { useUnsaved } from "../app/unsaved";
 import { modules } from "../app/modules";
 import { projectOptions } from "../app/recent";
 import { errorText } from "../desktop";
@@ -45,6 +46,7 @@ export function Sidebar({
   const current =
     items.find(({ path }) => matchPath(path, pathname))?.path ?? "";
   const { show } = useSnackbar();
+  const { guard } = useUnsaved();
   return (
     <NavigationDrawer
       label={t("nav.label")}
@@ -73,9 +75,10 @@ export function Sidebar({
               options={projectOptions(snapshot.value, t)}
               onValueChange={(id) => {
                 if (id !== active?.id)
-                  void changeProjects("projects_switch", { id })
-                    .then(() => navigate(modules[0]?.path ?? "/projects"))
-                    .catch((e) => show({ text: errorText(e), tone: "ng" }));
+                  void guard("switchProject", async () => {
+                    await changeProjects("projects_switch", { id });
+                    await navigate(modules[0]?.path ?? "/projects");
+                  }).catch((e) => show({ text: errorText(e), tone: "ng" }));
               }}
             />
           </div>

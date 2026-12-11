@@ -11,6 +11,7 @@ mod mcp;
 mod projects;
 mod settings;
 mod tasks;
+mod unsaved;
 mod updates;
 mod window_state;
 
@@ -55,6 +56,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             )?);
             tracing::info!(data_dir = %root.display(), "应用启动");
             window_state::open(app.handle(), &root)?;
+            let unsaved = unsaved::Unsaved::default();
+            unsaved::attach_main(app.handle(), &unsaved);
+            app.manage(unsaved);
             let preferences = settings::Registry::default()
                 .module::<example_settings::ExampleSettings>()
                 .open(&root)?;
@@ -132,6 +136,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             tasks::tasks_list,
             tasks::tasks_cancel,
             tasks::tasks_clear,
+            unsaved::unsaved_report,
+            unsaved::window_close_ack,
+            unsaved::window_close_resolve,
             projects::projects_list,
             projects::projects_create,
             projects::projects_rename,

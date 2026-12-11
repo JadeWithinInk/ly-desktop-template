@@ -19,6 +19,7 @@ export const exampleMessages = defineMessages({
     label: "备注",
     savedAt: "本机上次保存：{time}",
     neverSaved: "尚未在本机保存",
+    unsaved: "有未保存的修改",
     save: "保存备注",
   },
   report: {

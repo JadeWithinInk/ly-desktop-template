@@ -32,6 +32,13 @@ html {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.unsaved-mark {
+  flex: none;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-full, 999px);
+  background: var(--warn-container);
+  color: var(--on-warn-container);
+}
 .brand-mark {
   flex: none;
   width: var(--ctl-h-sm);

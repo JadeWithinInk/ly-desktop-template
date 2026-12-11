@@ -25,6 +25,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useApp } from "../app/state";
+import { useUnsaved } from "../app/unsaved";
 import { Failure, PageHeading } from "../app/common";
 import { byRecent, openedAt } from "../app/recent";
 import { call, desktop, errorText, type Project } from "../desktop";
@@ -40,7 +41,8 @@ type Edit =
   { kind: "create" } | { kind: "rename" | "copy" | "delete"; project: Project };
 
 function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
-  const { changeProjects, projectBusy } = useApp();
+  const { changeProjects, projectBusy, active } = useApp();
+  const { guard } = useUnsaved();
   const { t } = useI18n();
   const formId = useId();
   const [name, setName] = useState(
@@ -88,9 +90,13 @@ function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
             name: name.trim(),
           });
           break;
-        case "delete":
-          await changeProjects("projects_delete", { id: edit.project.id });
+        case "delete": {
+          const remove = () =>
+            changeProjects("projects_delete", { id: edit.project.id });
+          if (edit.project.id !== active?.id) await remove();
+          else if (!(await guard("deleteProject", remove))) return;
           break;
+        }
       }
       close();
     } catch (cause) {
@@ -155,6 +161,7 @@ function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
 
 export function ProjectsPage() {
   const { projects, active, changeProjects, projectBusy } = useApp();
+  const { guard } = useUnsaved();
   const [edit, setEdit] = useState<Edit | null>(null);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -290,9 +297,11 @@ export function ProjectsPage() {
                           disabled={busy}
                           onClick={() =>
                             void perform(() =>
-                              changeProjects("projects_switch", {
-                                id: project.id,
-                              }),
+                              guard("switchProject", () =>
+                                changeProjects("projects_switch", {
+                                  id: project.id,
+                                }),
+                              ),
                             )
                           }
                         >

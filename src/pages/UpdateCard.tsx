@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Button, Card, Dialog, Progress, Stack, Text } from "qing-steel";
 import { Failure } from "../app/common";
 import { useApp } from "../app/state";
+import { useUnsaved } from "../app/unsaved";
 import {
   call,
   desktop,
@@ -90,6 +91,7 @@ export function UpdateCard() {
   const [confirmVersion, setConfirmVersion] = useState<string>();
   const [error, setError] = useState("");
   const { t } = useI18n();
+  const { guard } = useUnsaved();
   const busy =
     starting ||
     progress?.phase === "downloading" ||
@@ -145,7 +147,9 @@ export function UpdateCard() {
             error: failure.error,
           })}
           retry={
-            busy || checking ? undefined : () => void install(failure.version)
+            busy || checking
+              ? undefined
+              : () => void guard("update", () => install(failure.version))
           }
         />
       )}
@@ -184,7 +188,7 @@ export function UpdateCard() {
                 disabled={busy}
                 onClick={() => {
                   setConfirmVersion(undefined);
-                  void install(confirmVersion);
+                  void guard("update", () => install(confirmVersion));
                 }}
               >
                 {t("update.confirm")}

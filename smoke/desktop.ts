@@ -136,15 +136,16 @@ $target = [uint32]$env:SMOKE_PID
     $text = New-Object System.Text.StringBuilder 256
     [void][SmokeWindows]::GetWindowText($window, $text, 256)
     [Console]::Out.WriteLine($text.ToString())
-    if ($env:SMOKE_CLOSE) { [void][SmokeWindows]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+    if ($env:SMOKE_CLOSE -and (-not $env:SMOKE_TITLE -or $env:SMOKE_TITLE -eq $text.ToString())) { [void][SmokeWindows]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
   }
   $true
 }, [IntPtr]::Zero) | Out-Null
 `;
 
-function windows(pid: number, close: boolean) {
+function windows(pid: number, close: boolean, title?: string) {
   const env: NodeJS.ProcessEnv = { ...process.env, SMOKE_PID: String(pid) };
   if (close) env.SMOKE_CLOSE = "1";
+  if (title) env.SMOKE_TITLE = title;
   return execFileSync(
     "powershell.exe",
     ["-NoProfile", "-Command", WINDOW_TITLES],
@@ -156,6 +157,9 @@ function windows(pid: number, close: boolean) {
 
 export const visibleWindowTitles = (pid: number) => windows(pid, false);
 export const closeWindows = (pid: number) => windows(pid, true);
+// 只向指定标题的窗口发送 WM_CLOSE。closeWindows 会连同事件循环的隐藏目标窗口一起关闭，此后应用内跨线程的窗口操作全部失败，只适合直接结束应用
+export const closeWindowTitled = (pid: number, title: string) =>
+  windows(pid, true, title);
 
 export class DesktopApp {
   readonly exited: Promise<number | null>;

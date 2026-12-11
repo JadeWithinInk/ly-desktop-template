@@ -116,3 +116,5 @@ export type Task = {
 };
 export type Tasks = { tasks: Task[]; revision: number };
 export const tasksChanged = "tasks:changed";
+export const windowCloseRequested = "window:close-requested";
+export type CloseRequest = { request: number };
