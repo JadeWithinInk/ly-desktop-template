@@ -235,7 +235,16 @@ export class Workspace {
           if (child.exitCode !== null)
             throw new Error(`应用启动后立即退出：${child.exitCode}`);
           if (!existsSync(portFile)) return undefined;
-          return readFileSync(portFile, "utf8").split(/\r?\n/)[0] || undefined;
+          try {
+            return (
+              readFileSync(portFile, "utf8").split(/\r?\n/)[0] || undefined
+            );
+          } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code === "EBUSY" || code === "EPERM" || code === "ENOENT")
+              return undefined;
+            throw error;
+          }
         },
         STARTUP_TIMEOUT,
         "WebView2 调试端口",
