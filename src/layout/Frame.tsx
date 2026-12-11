@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { AppBar, IconButton, Stack, Text, useSnackbar } from "qing-steel";
 import { useApp } from "../app/state";
+import { useUnsaved } from "../app/unsaved";
 import { desktop, errorText } from "../desktop";
 import { useI18n } from "../i18n";
 import { TitlebarSlots } from "./TitlebarContent";
@@ -10,6 +11,7 @@ import { TitlebarSlots } from "./TitlebarContent";
 export function Frame({ children }: { children: ReactNode }) {
   const { info } = useApp();
   const { t } = useI18n();
+  const { entries: unsaved } = useUnsaved();
   const name = info.value?.name ?? document.title;
   const { show } = useSnackbar();
   const [details, setDetails] = useState<HTMLDivElement | null>(null);
@@ -59,6 +61,19 @@ export function Frame({ children }: { children: ReactNode }) {
               {info.value?.version && (
                 <Text variant="label" muted>
                   {info.value.version}
+                </Text>
+              )}
+              {unsaved.length > 0 && (
+                <Text
+                  variant="label"
+                  className="unsaved-mark"
+                  title={t("unsaved.indicatorHint", {
+                    items: unsaved
+                      .map((entry) => entry.label)
+                      .join(t("common.listSeparator")),
+                  })}
+                >
+                  {t("unsaved.indicator")}
                 </Text>
               )}
               <div data-slot ref={setDetails} />

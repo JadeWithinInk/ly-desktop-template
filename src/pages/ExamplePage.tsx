@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
-import { FolderOpen } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { FolderOpen, Redo2, Undo2 } from "lucide-react";
 import {
   Button,
   Card,
   EmptyState,
+  IconButton,
   Progress,
   Stack,
   Text,
@@ -12,16 +13,21 @@ import {
 import { useApp } from "../app/state";
 import { useTasks } from "../app/tasks";
 import { Failure, PageHeading, ProjectLink } from "../app/common";
+import { useUndoHistory, useUndoShortcuts } from "../app/editing";
+import { formatShortcut } from "../app/shortcuts";
+import { useUnsavedChanges } from "../app/unsaved";
 import { call, desktop, errorText, type ExampleNote } from "../desktop";
 import { useI18n } from "../i18n";
 
 function ProjectNote({ projectId }: { projectId: string }) {
   const [note, setNote] = useState<ExampleNote | null>(null);
-  const [draft, setDraft] = useState("");
+  const draft = useUndoHistory("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
+  const editor = useRef<HTMLDivElement>(null);
   const { t, date } = useI18n();
+  const { reset } = draft;
   useEffect(() => {
     if (!desktop) return;
     let active = true;
@@ -29,7 +35,7 @@ function ProjectNote({ projectId }: { projectId: string }) {
       .then((loaded) => {
         if (active && loaded?.projectId === projectId) {
           setNote(loaded);
-          setDraft(loaded.text);
+          reset(loaded.text);
           setError("");
         }
       })
@@ -39,44 +45,78 @@ function ProjectNote({ projectId }: { projectId: string }) {
     return () => {
       active = false;
     };
-  }, [projectId, retry]);
+  }, [projectId, retry, reset]);
   async function save() {
     if (!note) return;
+    const { value: text, version } = draft;
     setSaving(true);
     setError("");
     try {
       setNote(
-        await call("example_note_write", {
-          projectId: note.projectId,
-          text: draft,
-        }),
+        await call("example_note_write", { projectId: note.projectId, text }),
       );
+      draft.markSaved(version);
     } catch (cause) {
       setError(errorText(cause));
+      throw cause;
     } finally {
       setSaving(false);
     }
   }
+  useUnsavedChanges(`example-note:${projectId}`, !!note && draft.dirty, {
+    label: t("example.note.title"),
+    save,
+    discard: () => note && reset(note.text),
+  });
+  useUndoShortcuts(draft, { inInput: editor, enabled: !!note && !saving });
+  const hint = (action: string, keys: string) =>
+    t("shortcuts.hint", { action, keys: formatShortcut(keys, t) });
   return (
     <Card
       title={t("example.note.title")}
       description={t("example.note.description")}
+      actions={
+        <Stack wrap={false}>
+          <IconButton
+            size="sm"
+            aria-label={t("history.undo")}
+            title={hint(t("history.undo"), "Ctrl+Z")}
+            disabled={!note || saving || !draft.canUndo}
+            onClick={draft.undo}
+          >
+            <Undo2 className="qs-ic" />
+          </IconButton>
+          <IconButton
+            size="sm"
+            aria-label={t("history.redo")}
+            title={hint(t("history.redo"), "Ctrl+Y")}
+            disabled={!note || saving || !draft.canRedo}
+            onClick={draft.redo}
+          >
+            <Redo2 className="qs-ic" />
+          </IconButton>
+        </Stack>
+      }
     >
       <Stack direction="column" align="stretch" wrap={false}>
-        <TextArea
-          label={t("example.note.label")}
-          rows={4}
-          maxLength={2000}
-          value={draft}
-          disabled={!note || saving}
-          onChange={(event) => setDraft(event.target.value)}
-        />
+        <div ref={editor}>
+          <TextArea
+            label={t("example.note.label")}
+            rows={4}
+            maxLength={2000}
+            value={draft.value}
+            disabled={!note || saving}
+            onChange={(event) => draft.set(event.target.value, "typing")}
+          />
+        </div>
         <Text as="p" variant="label" muted>
-          {note?.savedHereAt
-            ? t("example.note.savedAt", {
-                time: date(note.savedHereAt, "timestamp"),
-              })
-            : t("example.note.neverSaved")}
+          {draft.dirty && note
+            ? t("example.note.unsaved")
+            : note?.savedHereAt
+              ? t("example.note.savedAt", {
+                  time: date(note.savedHereAt, "timestamp"),
+                })
+              : t("example.note.neverSaved")}
         </Text>
         <Failure
           text={error}
@@ -85,8 +125,9 @@ function ProjectNote({ projectId }: { projectId: string }) {
         <div>
           <Button
             variant="tonal"
-            disabled={!note || saving || draft === note.text}
-            onClick={() => void save()}
+            title={hint(t("example.note.save"), "Ctrl+S")}
+            disabled={!note || saving || !draft.dirty}
+            onClick={() => void save().catch(() => {})}
           >
             {t("example.note.save")}
           </Button>

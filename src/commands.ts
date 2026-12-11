@@ -67,6 +67,12 @@ export type Commands = {
   tasks_list: { result: Tasks };
   tasks_cancel: { args: { id: number }; result: Tasks };
   tasks_clear: { result: Tasks };
+  unsaved_report: { args: { dirty: boolean }; result: null };
+  window_close_ack: { args: { request: number }; result: boolean };
+  window_close_resolve: {
+    args: { request: number; proceed: boolean };
+    result: null;
+  };
   projects_list: { result: Projects };
   projects_create: {
     args: { name: string; description: string };

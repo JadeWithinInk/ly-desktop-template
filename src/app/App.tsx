@@ -1,14 +1,17 @@
 import { useRef, useState } from "react";
 import { Alert, Text } from "qing-steel";
 import {
-  HashRouter,
+  createHashRouter,
   Navigate,
   Route,
+  RouterProvider,
   Routes,
   useLocation,
 } from "react-router-dom";
 import { AppProvider, useApp } from "./state";
 import { TasksProvider } from "./tasks";
+import { ShortcutsProvider } from "./shortcuts";
+import { LeavePageGuard, UnsavedProvider } from "./unsaved";
 import { ActionLink } from "./common";
 import { modules } from "./modules";
 import { PackageImports } from "./PackageImports";
@@ -100,6 +103,7 @@ function Shell() {
   const contentRef = useRef<HTMLElement>(null);
   return (
     <Frame>
+      <LeavePageGuard />
       <TaskCenter />
       <div className="shell">
         <Sidebar contentRef={contentRef} />
@@ -126,14 +130,22 @@ function Shell() {
     </Frame>
   );
 }
+function Router() {
+  const [router] = useState(() =>
+    createHashRouter([{ path: "*", element: <Shell /> }]),
+  );
+  return <RouterProvider router={router} />;
+}
 export default function App() {
   return (
     <I18nProvider>
       <AppProvider>
         <TasksProvider>
-          <HashRouter>
-            <Shell />
-          </HashRouter>
+          <ShortcutsProvider>
+            <UnsavedProvider>
+              <Router />
+            </UnsavedProvider>
+          </ShortcutsProvider>
         </TasksProvider>
       </AppProvider>
     </I18nProvider>
