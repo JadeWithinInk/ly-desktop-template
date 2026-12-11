@@ -13,6 +13,7 @@ import { TasksProvider } from "./tasks";
 import { ShortcutsProvider } from "./shortcuts";
 import { LeavePageGuard, UnsavedProvider } from "./unsaved";
 import { ActionLink } from "./common";
+import { AnnouncerProvider, mainContentId, RouteAnnouncer } from "./a11y";
 import { modules } from "../product/pages";
 import { PackageImports } from "./PackageImports";
 import { CrashPrompt } from "../pages/DiagnosticsUpload";
@@ -23,6 +24,7 @@ import { Sidebar } from "../layout/Sidebar";
 import { Frame } from "../layout/Frame";
 import { ErrorBoundary } from "../layout/ErrorBoundary";
 import { TaskCenter } from "../layout/TaskCenter";
+import { KeyboardShortcuts } from "../layout/KeyboardShortcuts";
 import { ProjectsPage } from "../pages/ProjectsPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { LicensePage } from "../pages/LicensePage";
@@ -106,10 +108,17 @@ function Shell() {
   return (
     <Frame>
       <LeavePageGuard />
+      <RouteAnnouncer />
+      <KeyboardShortcuts />
       <TaskCenter />
       <div className="shell">
         <Sidebar contentRef={contentRef} />
-        <main id="main-content" className="main-content" ref={contentRef}>
+        <main
+          id={mainContentId}
+          className="main-content"
+          tabIndex={-1}
+          ref={contentRef}
+        >
           <div className="page-content">
             <Messages />
             <PackageImports />
@@ -144,13 +153,15 @@ export default function App() {
   return (
     <I18nProvider>
       <AppProvider>
-        <TasksProvider>
-          <ShortcutsProvider>
-            <UnsavedProvider>
-              <Router />
-            </UnsavedProvider>
-          </ShortcutsProvider>
-        </TasksProvider>
+        <AnnouncerProvider>
+          <TasksProvider>
+            <ShortcutsProvider>
+              <UnsavedProvider>
+                <Router />
+              </UnsavedProvider>
+            </ShortcutsProvider>
+          </TasksProvider>
+        </AnnouncerProvider>
       </AppProvider>
     </I18nProvider>
   );

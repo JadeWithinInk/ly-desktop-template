@@ -15,7 +15,12 @@ import { projectOptions } from "../app/recent";
 import { errorText } from "../desktop";
 import { useI18n, type Key } from "../i18n";
 
-const items: { path: string; title: Key; icon: LucideIcon; group: Key }[] = [
+export const navItems: {
+  path: string;
+  title: Key;
+  icon: LucideIcon;
+  group: Key;
+}[] = [
   {
     path: "/projects",
     title: "nav.projects",
@@ -44,13 +49,13 @@ export function Sidebar({
   const { pathname } = useLocation();
   const { t } = useI18n();
   const current =
-    items.find(({ path }) => matchPath(path, pathname))?.path ?? "";
+    navItems.find(({ path }) => matchPath(path, pathname))?.path ?? "";
   const { show } = useSnackbar();
   const { guard } = useUnsaved();
   return (
     <NavigationDrawer
       label={t("nav.label")}
-      items={items.map(({ path, title, icon: Icon, group }) => ({
+      items={navItems.map(({ path, title, icon: Icon, group }) => ({
         value: path,
         href: path,
         label: t(title),

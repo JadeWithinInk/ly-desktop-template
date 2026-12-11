@@ -7,6 +7,7 @@ import { useUnsaved } from "../app/unsaved";
 import { desktop, errorText } from "../desktop";
 import { useI18n } from "../i18n";
 import { TitlebarSlots } from "./TitlebarContent";
+import { SkipLink } from "../app/a11y";
 
 export function Frame({ children }: { children: ReactNode }) {
   const { info } = useApp();
@@ -51,6 +52,7 @@ export function Frame({ children }: { children: ReactNode }) {
   return (
     <TitlebarSlots.Provider value={{ details, actions }}>
       <div className="frame">
+        <SkipLink />
         <AppBar
           className="titlebar"
           title={
@@ -73,7 +75,14 @@ export function Frame({ children }: { children: ReactNode }) {
                       .join(t("common.listSeparator")),
                   })}
                 >
-                  {t("unsaved.indicator")}
+                  <span>{t("unsaved.indicator")}</span>
+                  <span className="qs-sr-only">
+                    {t("a11y.unsavedItems", {
+                      items: unsaved
+                        .map((entry) => entry.label)
+                        .join(t("common.listSeparator")),
+                    })}
+                  </span>
                 </Text>
               )}
               <div data-slot ref={setDetails} />

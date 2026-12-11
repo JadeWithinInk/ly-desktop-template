@@ -74,6 +74,7 @@ function ProjectNote({ projectId }: { projectId: string }) {
     t("shortcuts.hint", { action, keys: formatShortcut(keys, t) });
   return (
     <Card
+      headingLevel={2}
       title={t("example.note.title")}
       description={t("example.note.description")}
       actions={
@@ -176,6 +177,7 @@ function ExampleReport({ projectId }: { projectId: string }) {
   }
   return (
     <Card
+      headingLevel={2}
       title={t("example.report.title")}
       description={t("example.report.description")}
     >
@@ -235,7 +237,7 @@ export function ExamplePage() {
       <PageHeading title={t("example.title")} />
       {active ? (
         <>
-          <Card title={t("example.project.title")}>
+          <Card headingLevel={2} title={t("example.project.title")}>
             <dl className="detail-list">
               <dt>{t("example.project.name")}</dt>
               <dd>{active.name}</dd>

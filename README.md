@@ -54,6 +54,7 @@ Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust
 - [前后端命令](docs/commands.md)。新增 Rust 命令后在产品入口和产品命令表登记，前端调用的命令名、参数与返回类型由 `pnpm typecheck` 和 `pnpm check:commands` 校验。
 - [应用设置与迁移](docs/settings.md)。业务模块注册自己的类型化设置：应用级设置保存在本机，项目级设置保存在项目内并随项目复制、导出和导入；旧版本逐级迁移，损坏时只恢复受影响的模块并保留备份。
 - [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目上下文读写随项目迁移的资源和仅限本机的数据，写法见 [example_note.rs](src-tauri/src/product/example_note.rs)。
+- [无障碍与键盘操作](docs/accessibility.md)。框架界面按 WCAG 2.2 AA 检查过，提供跳到主内容、全局快捷键与 `F1` 快捷键一览、`Ctrl+K` 项目切换器、状态播报、高对比度与减少动态效果的样式；派生页面的要求、自查办法和 axe 测试写法见该文。
 - [未保存修改、撤销重做与快捷键](docs/editing.md)。编辑类模块登记未保存的修改，关窗、切换或删除当前项目、安装更新、离开页面前统一询问保存；提供按项目隔离的撤销栈和集中注册的快捷键，写法见 [ExamplePage.tsx](src/product/ExamplePage.tsx) 的项目备注。
 - [后台任务](docs/tasks.md)。长任务绑定启动时的项目，报告进度并支持取消，标题栏统一显示，写法见 [example_note.rs](src-tauri/src/product/example_note.rs) 的示例报告。
 - [软件授权](docs/licensing.md)。配置外部 Grantmint 服务后可激活和续期，授权状态通过非阻塞提示呈现。

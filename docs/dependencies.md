@@ -122,6 +122,7 @@ Renovate 配置、审计工作流、`deny.toml`、`pnpm-audit-ignore.json` 与 `
 | 类型声明 | `@types/node`、`@types/react`、`@types/react-dom` |
 | 静态检查 | `eslint`、`@eslint/js`、`typescript-eslint`、`eslint-plugin-react-hooks`、`globals`、`typescript`（别名到 `@typescript/typescript6`）、`prettier` |
 | 前端回归 | `vitest`、`jsdom` |
+| 无障碍检查 | `axe-core`（直接调用 `axe.run`，不经 `vitest-axe` 等封装，少一层需要跟进的依赖） |
 | 用户交互测试 | `@testing-library/dom`、`@testing-library/react`、`@testing-library/user-event`、`@testing-library/jest-dom` |
 | 桌面冒烟测试 | `@playwright/test`（经 CDP 连接 WebView2，不下载浏览器） |
 

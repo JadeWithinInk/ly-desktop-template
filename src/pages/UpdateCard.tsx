@@ -181,7 +181,7 @@ export function UpdateCard() {
     }
   };
   return (
-    <Card title={t("update.title")}>
+    <Card headingLevel={2} title={t("update.title")}>
       <Text as="p">
         {update.value?.status === "available"
           ? t(rollback ? "update.rollbackAvailable" : "update.available", {
@@ -252,6 +252,10 @@ export function UpdateCard() {
               ? t("update.rollbackTitle", { version: confirmVersion })
               : t("update.confirmTitle")
           }
+          description={t(
+            rollback ? "update.rollbackBody" : "update.confirmBody",
+            { version: confirmVersion },
+          )}
           onOpenChange={(open) => {
             if (!open) setConfirmVersion(undefined);
           }}
@@ -272,11 +276,7 @@ export function UpdateCard() {
               </Button>
             </>
           }
-        >
-          {t(rollback ? "update.rollbackBody" : "update.confirmBody", {
-            version: confirmVersion,
-          })}
-        </Dialog>
+        />
       )}
     </Card>
   );

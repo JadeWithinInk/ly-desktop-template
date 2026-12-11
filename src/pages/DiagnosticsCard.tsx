@@ -26,7 +26,7 @@ export function DiagnosticsCard() {
     }
   };
   return (
-    <Card title={t("diagnostics.title")}>
+    <Card headingLevel={2} title={t("diagnostics.title")}>
       <Text as="p">{t("diagnostics.description")}</Text>
       {running && (
         <Text as="p" role="status">

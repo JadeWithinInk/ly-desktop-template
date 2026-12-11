@@ -53,6 +53,7 @@ export function LicensePage() {
     <>
       <PageHeading title={t("license.title")} />
       <Card
+        headingLevel={2}
         title={t("license.local")}
         actions={
           <StatusBadge tone={status?.tone ?? "neutral"}>

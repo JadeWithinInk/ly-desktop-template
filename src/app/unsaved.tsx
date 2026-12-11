@@ -127,6 +127,7 @@ function UnsavedDialog({
       open
       size="sm"
       title={t(`unsaved.title.${prompt.reason}`)}
+      description={t("unsaved.body", { items: labels })}
       closeDisabled={saving}
       onOpenChange={(open) => {
         if (!open && !saving) finish(false);
@@ -158,7 +159,6 @@ function UnsavedDialog({
         </>
       }
     >
-      <Text as="p">{t("unsaved.body", { items: labels })}</Text>
       {!savable && (
         <Text as="p" variant="label" muted>
           {t("unsaved.saveElsewhere")}
@@ -276,6 +276,7 @@ export function UnsavedProvider({ children }: { children: ReactNode }) {
   useShortcut("Ctrl+S", () => void saveAll(), {
     scope: "global",
     inInput: true,
+    label: t("keyboard.saveAll"),
   });
   const value = useMemo<Unsaved>(
     () => ({

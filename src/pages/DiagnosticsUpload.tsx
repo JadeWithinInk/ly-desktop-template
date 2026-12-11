@@ -78,6 +78,7 @@ export function SendDialog({
       open
       size="lg"
       title={t("diagnostics.sendTitle")}
+      initialFocus="first-field"
       onOpenChange={(open) => {
         if (!open && !starting) onClose();
       }}
@@ -264,6 +265,16 @@ export function CrashPrompt() {
     <Dialog
       open
       title={t("diagnostics.crashTitle")}
+      description={
+        facts
+          ? t(
+              crash.ending === "panicked"
+                ? "diagnostics.crashPanicBody"
+                : "diagnostics.crashBody",
+              facts,
+            )
+          : t("diagnostics.crashUnknownBody")
+      }
       onOpenChange={(open) => {
         if (!open) void dismiss();
       }}
@@ -278,16 +289,6 @@ export function CrashPrompt() {
         </>
       }
     >
-      <Text as="p">
-        {facts
-          ? t(
-              crash.ending === "panicked"
-                ? "diagnostics.crashPanicBody"
-                : "diagnostics.crashBody",
-              facts,
-            )
-          : t("diagnostics.crashUnknownBody")}
-      </Text>
       <Failure text={error} />
     </Dialog>
   );

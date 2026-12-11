@@ -16,6 +16,7 @@ export type ShortcutOptions = {
   scope?: ShortcutScope;
   inInput?: boolean | RefObject<HTMLElement | null>;
   enabled?: boolean;
+  label?: string;
 };
 
 export type Binding = {
@@ -23,6 +24,7 @@ export type Binding = {
   keys: string;
   scope: ShortcutScope;
   inInput: boolean | RefObject<HTMLElement | null>;
+  label?: string;
   handler: (event: KeyboardEvent) => void;
 };
 
@@ -75,6 +77,43 @@ export function findConflicts(bindings: readonly Binding[]) {
     else seen.set(slot, binding);
   }
   return conflicts;
+}
+
+export type ShortcutEntry = {
+  label: string;
+  scope: ShortcutScope;
+  keys: string[];
+  inInput: boolean;
+};
+
+export function describeShortcuts(bindings: readonly Binding[]) {
+  const effective = bindings.filter(
+    (binding, index) =>
+      !bindings
+        .slice(index + 1)
+        .some((b) => b.scope === binding.scope && b.keys === binding.keys) &&
+      !(
+        binding.scope === "global" &&
+        bindings.some((b) => b.scope === "page" && b.keys === binding.keys)
+      ),
+  );
+  const entries: ShortcutEntry[] = [];
+  for (const binding of effective) {
+    if (!binding.label) continue;
+    const entry = entries.find(
+      (e) => e.scope === binding.scope && e.label === binding.label,
+    );
+    if (entry) {
+      if (!entry.keys.includes(binding.keys)) entry.keys.push(binding.keys);
+    } else
+      entries.push({
+        label: binding.label,
+        scope: binding.scope,
+        keys: [binding.keys],
+        inInput: binding.inInput !== false,
+      });
+  }
+  return entries;
 }
 
 const editable = (target: EventTarget | null): target is HTMLElement =>
@@ -159,7 +198,12 @@ export function useShortcutRegistry() {
 export function useShortcut(
   keys: string,
   handler: (event: KeyboardEvent) => void,
-  { scope = "page", inInput = false, enabled = true }: ShortcutOptions = {},
+  {
+    scope = "page",
+    inInput = false,
+    enabled = true,
+    label,
+  }: ShortcutOptions = {},
 ) {
   const registry = useShortcutRegistry();
   const id = useId();
@@ -175,9 +219,10 @@ export function useShortcut(
       keys: normalized,
       scope,
       inInput,
+      label,
       handler: (event) => latest.current(event),
     });
-  }, [registry, id, normalized, scope, inInput, enabled]);
+  }, [registry, id, normalized, scope, inInput, enabled, label]);
 }
 
 const keyNames = {

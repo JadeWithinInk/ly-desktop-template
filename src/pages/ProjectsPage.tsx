@@ -83,6 +83,7 @@ function UnavailableProjects({
   const { t } = useI18n();
   return (
     <Card
+      headingLevel={2}
       title={t("projects.unavailableTitle")}
       actions={
         <Text variant="label" muted>
@@ -217,6 +218,16 @@ function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
       open
       size="sm"
       title={title}
+      description={
+        edit.kind === "delete"
+          ? t(
+              edit.unopenable
+                ? "projectDialog.deleteUnopenablePrompt"
+                : "projectDialog.deletePrompt",
+              { name: edit.project.name },
+            )
+          : undefined
+      }
       closeDisabled={projectBusy}
       initialFocus={edit.kind === "delete" ? undefined : "first-field"}
       onOpenChange={(open) => {
@@ -240,16 +251,7 @@ function ProjectDialog({ edit, close }: { edit: Edit; close: () => void }) {
       }
     >
       <form id={formId} className="form-stack" onSubmit={submit}>
-        {edit.kind === "delete" ? (
-          <Text as="p">
-            {t(
-              edit.unopenable
-                ? "projectDialog.deleteUnopenablePrompt"
-                : "projectDialog.deletePrompt",
-              { name: edit.project.name },
-            )}
-          </Text>
-        ) : (
+        {edit.kind !== "delete" && (
           <>
             <TextField
               label={t("projectDialog.name")}
@@ -327,6 +329,7 @@ export function ProjectsPage() {
       </PageHeading>
       <Failure text={error || projects.error} retry={projects.refresh} />
       <Card
+        headingLevel={2}
         title={t("projects.local")}
         actions={
           <Stack>

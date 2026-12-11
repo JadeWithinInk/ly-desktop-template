@@ -56,6 +56,7 @@ export function ExampleModuleSettings() {
   }
   return (
     <Card
+      headingLevel={2}
       title={t("example.settings.title")}
       description={t("example.settings.description")}
     >

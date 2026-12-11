@@ -1,6 +1,7 @@
 import { useCallback, useState, type RefObject } from "react";
 import { useApp } from "./state";
 import { useShortcut } from "./shortcuts";
+import { useI18n } from "../i18n";
 import {
   canRedo,
   canUndo,
@@ -66,8 +67,11 @@ export function useUndoShortcuts(
     enabled?: boolean;
   } = {},
 ) {
+  const { t } = useI18n();
   const shortcut = { scope: "page" as const, ...options };
-  useShortcut("Ctrl+Z", target.undo, shortcut);
-  useShortcut("Ctrl+Y", target.redo, shortcut);
-  useShortcut("Ctrl+Shift+Z", target.redo, shortcut);
+  const undo = { ...shortcut, label: t("history.undo") };
+  const redo = { ...shortcut, label: t("history.redo") };
+  useShortcut("Ctrl+Z", target.undo, undo);
+  useShortcut("Ctrl+Y", target.redo, redo);
+  useShortcut("Ctrl+Shift+Z", target.redo, redo);
 }

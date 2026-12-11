@@ -16,7 +16,10 @@ export function AboutPage() {
   return (
     <>
       <PageHeading title={t("about.title")} />
-      <Card title={info.value?.name ?? t("about.fallbackName")}>
+      <Card
+        headingLevel={2}
+        title={info.value?.name ?? t("about.fallbackName")}
+      >
         <Failure text={info.error} retry={info.refresh} />
         <dl className="detail-list">
           <dt>{t("about.version")}</dt>

@@ -51,7 +51,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeading title={t("settings.title")} />
-      <Card title={t("settings.appearance")}>
+      <Card headingLevel={2} title={t("settings.appearance")}>
         <Stack direction="column" align="stretch" wrap={false}>
           <SegmentedControl
             label={t("settings.theme")}
@@ -88,6 +88,7 @@ function ProjectSettings() {
   const { t } = useI18n();
   return (
     <Card
+      headingLevel={2}
       title={t("settings.project.title")}
       description={
         active
@@ -153,6 +154,7 @@ function McpSettings() {
   }
   return (
     <Card
+      headingLevel={2}
       title={t("mcp.title")}
       description={t("mcp.description")}
       actions={
