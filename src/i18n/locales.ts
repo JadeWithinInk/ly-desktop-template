@@ -3,7 +3,7 @@ import { app } from "./zh-CN/app.messages";
 import { projects } from "./zh-CN/projects.messages";
 import { settings } from "./zh-CN/settings.messages";
 import { about } from "./zh-CN/about.messages";
-import { exampleMessages } from "../pages/example.messages";
+import { exampleMessages } from "../product/example.messages";
 
 export const sourceLocale = "zh-CN";
 

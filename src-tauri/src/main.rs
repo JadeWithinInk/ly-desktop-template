@@ -2,12 +2,11 @@
 
 mod crash;
 mod diagnostics;
-mod example_note;
-mod example_settings;
 mod instance;
 mod licensing;
 mod logging;
 mod mcp;
+mod product;
 mod projects;
 mod settings;
 mod tasks;
@@ -15,6 +14,7 @@ mod unsaved;
 mod updates;
 mod window_state;
 
+use product::{example_note, example_settings};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::SystemTime;

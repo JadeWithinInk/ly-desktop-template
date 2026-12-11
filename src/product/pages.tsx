@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import { LayoutDashboard, type LucideIcon } from "lucide-react";
-import { ExamplePage } from "../pages/ExamplePage";
+import { ExamplePage } from "./ExamplePage";
 import type { Key } from "../i18n";
 
 export interface PageModule {
