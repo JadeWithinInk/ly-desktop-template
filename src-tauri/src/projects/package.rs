@@ -1,5 +1,8 @@
+use super::migration::{parse_version, version_of};
 use super::{Project, check_real, invalid, new_project};
+use crate::settings::{Migration, migrate};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
@@ -13,6 +16,7 @@ const FORMAT: &str = "ly-desktop-project";
 const MAX_FILES: usize = 16_384;
 const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 const MANIFEST_LIMIT: u64 = 8 * 1024 * 1024;
+const MIGRATIONS: &[Migration] = &[];
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -160,7 +164,7 @@ pub(super) fn pack(root: &Path, project: Project, output: &mut File) -> io::Resu
     writer.start_file("manifest.json", opts)?;
     let manifest = Manifest {
         format: FORMAT.to_owned(),
-        version: 1,
+        version: version_of(MIGRATIONS),
         name: project.name,
         description: project.description,
         exported_at: SystemTime::now()
@@ -176,6 +180,22 @@ pub(super) fn pack(root: &Path, project: Project, output: &mut File) -> io::Resu
     writer.write_all(&manifest)?;
     writer.finish()?;
     Ok(())
+}
+
+fn read_manifest(raw: &[u8]) -> io::Result<Manifest> {
+    let value: Value = serde_json::from_slice(raw)?;
+    if value.get("format").and_then(Value::as_str) != Some(FORMAT) {
+        return Err(invalid("不是本应用的项目包"));
+    }
+    let version = parse_version(value.get("version")).ok_or_else(|| invalid("项目包版本无效"))?;
+    let supported = version_of(MIGRATIONS);
+    if version > supported {
+        return Err(invalid(format!(
+            "项目包来自更高版本的应用（包格式版本 {version}，本应用支持 {supported}）。请升级应用后再导入"
+        )));
+    }
+    let value = migrate(value, version, MIGRATIONS).map_err(invalid)?;
+    Ok(serde_json::from_value(value)?)
 }
 
 pub(super) fn unpack(path: &Path, destination: &Path) -> io::Result<Project> {
@@ -195,11 +215,8 @@ pub(super) fn unpack(path: &Path, destination: &Path) -> io::Result<Project> {
         if raw.len() as u64 > MANIFEST_LIMIT {
             return Err(invalid("项目包清单过大"));
         }
-        serde_json::from_slice(&raw)?
+        read_manifest(&raw)?
     };
-    if manifest.version != 1 || manifest.format != FORMAT {
-        return Err(invalid("不支持的项目包格式或版本"));
-    }
     if archive.len() != manifest.files.len() + 1 {
         return Err(invalid("项目包内容与清单不一致"));
     }

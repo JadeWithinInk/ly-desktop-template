@@ -10,6 +10,7 @@ pub struct ProjectContext {
     id: String,
     name: String,
     dir: PathBuf,
+    blocked: Vec<(String, String)>,
     hub: Projects,
 }
 
@@ -36,12 +37,20 @@ fn ensure_dir(path: &Path) -> io::Result<()> {
 
 impl Projects {
     pub fn context(&self, id: &str) -> io::Result<ProjectContext> {
-        let (project, dir) = self.source(id)?;
+        let mut opened = self.opened()?;
+        let (project, dir) = self.ensure(&mut opened, id)?;
+        let blocked = opened
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(|problem| (problem.module.clone(), problem.to_string()))
+            .collect();
         Ok(ProjectContext {
             id: project.id,
             name: project.name,
             dir,
             hub: self.clone(),
+            blocked,
         })
     }
 }
@@ -99,6 +108,9 @@ impl ProjectContext {
         }
         if area == "portable" && module.eq_ignore_ascii_case(PROJECT_FILE) {
             return Err(invalid(format!("{PROJECT_FILE} 是项目设置的保留文件名")));
+        }
+        if let Some((_, reason)) = self.blocked.iter().find(|(name, _)| name == module) {
+            return Err(invalid(reason.clone()));
         }
         check_real(&self.dir)?;
         let mut path = self.dir.join(area);
