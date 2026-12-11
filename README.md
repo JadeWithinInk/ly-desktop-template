@@ -50,7 +50,7 @@ Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust
 - [软件授权](docs/licensing.md)。配置外部 Grantmint 服务后可激活和续期，授权状态通过非阻塞提示呈现。
 - [本机 MCP](docs/mcp.md)。默认关闭，设置页可启停和设置端口。空模板的工具清单为空。
 - [在线更新](docs/updating.md)。更新由产品配置，后台检查，用户决定何时安装。
-- [崩溃记录与诊断包](docs/diagnostics.md)。Rust panic 与前端错误写入日志，现场可导出诊断包，业务模块可注册追加自己的诊断内容。
+- [崩溃记录与诊断包](docs/diagnostics.md)。Rust panic、前端错误与 WebView 进程故障写入日志，界面进程崩溃时自动恢复或询问用户，现场可导出诊断包，业务模块可注册追加自己的诊断内容。
 - [发版](docs/releasing.md)。推送 `v*` tag 后构建签名安装包、`latest.json` 并创建草稿 Release；`pnpm set-version` 统一修改版本号。
 
 文本日志按本地日期或 10 MiB 分卷，Rust panic 和前端未处理的错误也写入其中。在“关于”中可用系统默认编辑器打开当前文件，或导出包含日志、应用信息和设置的诊断包（不含授权凭据和项目内容）。[runtime.json](src-tauri/runtime.json) 控制归档保留天数，默认 180，范围 1–365。

@@ -136,15 +136,25 @@ $target = [uint32]$env:SMOKE_PID
     $text = New-Object System.Text.StringBuilder 256
     [void][SmokeWindows]::GetWindowText($window, $text, 256)
     [Console]::Out.WriteLine($text.ToString())
-    if ($env:SMOKE_CLOSE -and (-not $env:SMOKE_TITLE -or $env:SMOKE_TITLE -eq $text.ToString())) { [void][SmokeWindows]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+    if ($env:SMOKE_MESSAGE -and (-not $env:SMOKE_TITLE -or $env:SMOKE_TITLE -eq $text.ToString())) { [void][SmokeWindows]::PostMessage($window, [uint32]$env:SMOKE_MESSAGE, [IntPtr][int]$env:SMOKE_WPARAM, [IntPtr]::Zero) }
   }
   $true
 }, [IntPtr]::Zero) | Out-Null
 `;
 
-function windows(pid: number, close: boolean, title?: string) {
+const WM_CLOSE = 0x10;
+const TDM_CLICK_BUTTON = 0x400 + 102;
+
+function windows(
+  pid: number,
+  message?: { id: number; wParam: number },
+  title?: string,
+) {
   const env: NodeJS.ProcessEnv = { ...process.env, SMOKE_PID: String(pid) };
-  if (close) env.SMOKE_CLOSE = "1";
+  if (message) {
+    env.SMOKE_MESSAGE = String(message.id);
+    env.SMOKE_WPARAM = String(message.wParam);
+  }
   if (title) env.SMOKE_TITLE = title;
   return execFileSync(
     "powershell.exe",
@@ -155,21 +165,84 @@ function windows(pid: number, close: boolean, title?: string) {
     .filter(Boolean);
 }
 
-export const visibleWindowTitles = (pid: number) => windows(pid, false);
-export const closeWindows = (pid: number) => windows(pid, true);
+export const visibleWindowTitles = (pid: number) => windows(pid);
+export const closeWindows = (pid: number) =>
+  windows(pid, { id: WM_CLOSE, wParam: 0 });
 // 只向指定标题的窗口发送 WM_CLOSE。closeWindows 会连同事件循环的隐藏目标窗口一起关闭，此后应用内跨线程的窗口操作全部失败，只适合直接结束应用
 export const closeWindowTitled = (pid: number, title: string) =>
-  windows(pid, true, title);
+  windows(pid, { id: WM_CLOSE, wParam: 0 }, title);
+// 点击原生任务对话框（rfd 的 MessageDialog）上的按钮。rfd 为自定义按钮分配的编号：两个按钮时依次为 1000、1001，三个按钮时依次为 1004、1008、1001
+export const clickDialogButton = (pid: number, title: string, button: number) =>
+  windows(pid, { id: TDM_CLICK_BUTTON, wParam: button }, title);
+
+export function childProcesses(pid: number) {
+  return execFileSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-Command",
+      'Get-CimInstance Win32_Process -Filter "ParentProcessId=$env:SMOKE_PID" | ForEach-Object { "$($_.ProcessId) $($_.Name)" }',
+    ],
+    { env: { ...process.env, SMOKE_PID: String(pid) }, encoding: "utf8" },
+  )
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => {
+      const [id, ...name] = line.split(" ");
+      return { pid: Number(id), name: name.join(" ") };
+    });
+}
+
+async function connect(endpoint: string, timeout: number) {
+  const browser = await chromium.connectOverCDP(endpoint);
+  try {
+    const page = await until(
+      () => browser.contexts()[0]?.pages()[0],
+      timeout,
+      "应用页面",
+    );
+    await page.waitForFunction(() => "__TAURI_INTERNALS__" in window, null, {
+      timeout,
+    });
+    return { browser, page };
+  } catch (error) {
+    await browser.close().catch(() => {});
+    throw error;
+  }
+}
 
 export class DesktopApp {
   readonly exited: Promise<number | null>;
+  private readonly stale: Browser[] = [];
   constructor(
     readonly process: ChildProcess,
-    readonly browser: Browser,
-    readonly page: Page,
+    public browser: Browser,
+    public page: Page,
     readonly output: string[],
+    private readonly endpoint: string,
   ) {
     this.exited = exitOf(process);
+  }
+
+  // 渲染进程崩溃后 Playwright 的页面对象不再可用，界面重新加载后需要重新连接
+  async reconnect(timeout = STARTUP_TIMEOUT) {
+    const deadline = Date.now() + timeout;
+    for (;;) {
+      try {
+        const { browser, page } = await connect(this.endpoint, 3_000);
+        this.stale.push(this.browser);
+        this.browser = browser;
+        this.page = page;
+        return page;
+      } catch (error) {
+        if (Date.now() > deadline) throw error;
+      }
+    }
+  }
+
+  async disconnect() {
+    for (const browser of [...this.stale, this.browser])
+      await browser.close().catch(() => {});
   }
 
   get running() {
@@ -193,6 +266,7 @@ export class Workspace {
   private readonly webviewDir: string;
   private readonly apps: DesktopApp[] = [];
   private readonly others: { child: ChildProcess; output: string[] }[] = [];
+  private readonly adopted: number[] = [];
 
   constructor(readonly root: string) {
     this.dataDir = join(root, "data");
@@ -253,15 +327,10 @@ export class Workspace {
         STARTUP_TIMEOUT,
         "WebView2 调试端口",
       );
-      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-      const page = await until(
-        () => browser.contexts()[0]?.pages()[0],
-        STARTUP_TIMEOUT,
-        "应用页面",
-      );
-      const app = new DesktopApp(child, browser, page, output);
+      const endpoint = `http://127.0.0.1:${port}`;
+      const { browser, page } = await connect(endpoint, STARTUP_TIMEOUT);
+      const app = new DesktopApp(child, browser, page, output, endpoint);
       this.apps.push(app);
-      await page.waitForFunction(() => "__TAURI_INTERNALS__" in window);
       const info = await invoke<{ dataDir: string }>(page, "app_info");
       if (resolve(info.dataDir).toLowerCase() !== this.dataDir.toLowerCase())
         throw new Error(`应用没有使用临时数据目录：${info.dataDir}`);
@@ -305,6 +374,11 @@ export class Workspace {
       `进程输出：${output.join("").trim() || "无"}`,
       `日志：${attempt(() => this.logs()).trim() || "无"}`,
     ].join("\n");
+  }
+
+  // 应用自行重启出的进程不是夹具启动的，登记后在用例结束时一并结束
+  adopt(pid: number) {
+    this.adopted.push(pid);
   }
 
   start() {
@@ -358,11 +432,12 @@ export class Workspace {
 
   async dispose() {
     for (const app of this.apps) {
-      await app.browser.close().catch(() => {});
+      await app.disconnect();
       if (app.running) killTree(app.process.pid);
     }
     for (const { child } of this.others)
       if (child.exitCode === null) killTree(child.pid);
+    for (const pid of this.adopted) killTree(pid);
     killWebviewProcesses(this.root);
     rmSync(this.root, {
       recursive: true,

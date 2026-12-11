@@ -39,6 +39,12 @@ export const app = defineMessages({
     cancel: "取消",
     saveFailed: "保存失败：{error}",
   },
+  recovery: {
+    crashed: "界面意外重启，已恢复。",
+    crashedLost: "界面意外重启，已恢复。重启前未保存的修改已丢失。",
+    unresponsive: "界面无响应，已重新加载。",
+    unresponsiveLost: "界面无响应，已重新加载。重新加载前未保存的修改已丢失。",
+  },
   shortcuts: {
     ctrl: "Ctrl",
     alt: "Alt",

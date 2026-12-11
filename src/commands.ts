@@ -9,6 +9,7 @@ import type {
   ProjectModuleName,
   ProjectModuleSettings,
   Projects,
+  RecoveryNotice,
   Settings,
   Tasks,
   Theme,
@@ -73,6 +74,8 @@ export type Commands = {
     args: { request: number; proceed: boolean };
     result: null;
   };
+  webview_heartbeat: { args: { visible: boolean }; result: null };
+  webview_recovery_take: { result: RecoveryNotice | null };
   projects_list: { result: Projects };
   projects_create: {
     args: { name: string; description: string };

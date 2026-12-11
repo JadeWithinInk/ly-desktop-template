@@ -13,6 +13,7 @@ mod settings;
 mod tasks;
 mod unsaved;
 mod updates;
+mod webview_health;
 mod window_state;
 
 use serde::{Deserialize, Serialize};
@@ -76,6 +77,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.manage(
                 diagnostics::Registry::default()
                     .module(example_note::NoteDiagnostics(projects.clone()))
+                    .module(webview_health::RecentFaults)
                     .build()?,
             );
             app.manage(server);
@@ -144,6 +146,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             unsaved::unsaved_report,
             unsaved::window_close_ack,
             unsaved::window_close_resolve,
+            webview_health::webview_heartbeat,
+            webview_health::webview_recovery_take,
             projects::projects_list,
             projects::projects_create,
             projects::projects_rename,

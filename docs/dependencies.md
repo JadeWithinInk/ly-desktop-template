@@ -43,14 +43,19 @@ ESLint 采用各插件的推荐规则集（`pnpm lint`，警告同样视为失�
 | 桌面运行与构建 | `tauri` 2.13.0、`tauri-build` 2.8.0（构建依赖） |
 | 在线更新、打开当前日志 | `tauri-plugin-updater` 2.14.1、`tauri-plugin-opener` 2.7.3 |
 | 配置与项目清单 | `serde` 1.0.230、`serde_json` 1.0.157、`uuid` 1.29.3 |
-| 项目包与诊断包、完整性校验、文件选择 | `zip` 9.9.0、`sha2` 0.11.3、`rfd` 0.18.0 |
+| 项目包与诊断包、完整性校验、文件选择与原生对话框 | `zip` 9.9.0、`sha2` 0.11.3、`rfd` 0.18.0（启用 `common-controls-v6`，对话框可用自定义按钮文字） |
 | 运行日志、文本格式、按日期或大小分卷 | `tracing` 0.1.44、`tracing-subscriber` 0.3.23、`flexi_logger` 0.32.1（`trc` 集成） |
 | MCP、异步运行时、本机 HTTP、重复启动的命名管道通知 | `rmcp` 3.13.0、`tokio` 1.54.1、`axum` 0.8.9 |
-| 授权服务请求、Windows 设备身份与 DPAPI、重复启动时切换窗口、窗口最大化与最小化判定 | `reqwest` 0.13.5、`windows-sys` 0.101.0 |
+| 授权服务请求、Windows 设备身份与 DPAPI、重复启动时切换窗口、窗口最大化与最小化判定、结束无响应的渲染进程 | `reqwest` 0.13.5、`windows-sys` 0.101.0 |
+| WebView2 进程故障事件与进程列表 | `webview2-com` 0.39.1、`windows-core` 0.62.2 |
 
 ## 授权 SDK
 
 `grantmint-offline` 暂无稳定发布。沿用 GlueSight 授权客户端已验收的 Git 修订 `7183c40960853a32cb176be2ccb46c7aa75b50fc`。源码清单中的 `0.1.0` 是包内版本。该 SDK 自身的密码学依赖遵循其 Cargo 清单。[SDK 源码清单](https://github.com/JadeWithinInk/grantmint/blob/7183c40960853a32cb176be2ccb46c7aa75b50fc/verifiers/rust/Cargo.toml)
+
+## WebView2 接口
+
+订阅 `ProcessFailed`、读取故障详情和 WebView2 进程列表需要直接调用 WebView2 的 COM 接口，Tauri 通过 `with_webview` 交出的控制器类型来自 `webview2-com`。`webview2-com` 与 `windows-core` 固定为 Tauri 2.13.0（wry 0.58.2）实际解析的版本，锁文件中不出现第二份。升级 Tauri 时一并核对这两个版本：Tauri 的文档说明它们可能在 Tauri 的次版本中升级，版本不一致时 `with_webview` 交出的类型与这里使用的类型不再相同，编译会失败。
 
 ## 单实例
 
