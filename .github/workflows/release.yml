@@ -3,46 +3,92 @@ on:
   push:
     tags:
       - "v*"
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release.mjs
+      - scripts/lib/release.mjs
+      - scripts/set-version.mjs
+      - src-tauri/tauri.conf.json
+      - src-tauri/updater.json
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
+      dry_run:
+        description: 演练：用一次性密钥走完整流程，只上传 workflow 产物，不创建 Release
+        required: false
+        type: boolean
+        default: false
       tag:
-        description: 要发布的已有 tag，例如 v1.2.0
-        required: true
+        description: 要发布的已有 tag，例如 v1.2.0（演练时留空）
+        required: false
         type: string
       notes:
-        description: 发布说明，留空时使用附注 tag 的说明
+        description: 发布说明，覆盖附注 tag 的说明；留空时使用 tag 说明或自动生成的更新日志
         required: false
         type: string
 permissions: {}
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
-  cancel-in-progress: false
+  group: release-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || inputs.tag || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
+  DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run == true }}
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 jobs:
   build:
+    if: github.event_name != 'release'
     runs-on: windows-2025
     timeout-minutes: 90
     permissions:
       contents: read
+      pull-requests: read
     steps:
+      - name: 确认发版模式
+        run: |
+          if ($env:DRY_RUN -eq "true") {
+            "**演练**：使用一次性更新密钥与临时更新配置，产物只上传为 workflow artifact，不创建 Release。" >> $env:GITHUB_STEP_SUMMARY
+          } elseif (-not $env:RELEASE_TAG.StartsWith("v")) {
+            throw "正式发版需要 v 开头的 tag，当前为 $env:RELEASE_TAG。只想验证流程时勾选“演练”。"
+          }
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ env.DRY_RUN != 'true' && format('refs/tags/{0}', env.RELEASE_TAG) || '' }}
+          fetch-depth: 0
       - name: 获取 tag 说明
-        run: git fetch --no-tags --force --depth=1 origin "+refs/tags/$($env:RELEASE_TAG):refs/tags/$($env:RELEASE_TAG)"
+        if: env.DRY_RUN != 'true'
+        run: git fetch --no-tags --force origin "+refs/tags/$($env:RELEASE_TAG):refs/tags/$($env:RELEASE_TAG)"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - name: 校验版本号与更新配置
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          node scripts/set-version.mjs --check $env:RELEASE_TAG
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node scripts/release.mjs preflight --tag $env:RELEASE_TAG
       - run: npm install --global pnpm@12.28.0
       - run: pnpm install --frozen-lockfile
+      - name: 演练：生成一次性更新密钥并临时启用更新配置
+        if: env.DRY_RUN == 'true'
+        run: |
+          $key = Join-Path $env:RUNNER_TEMP "rehearsal.key"
+          $password = [guid]::NewGuid().ToString("N")
+          pnpm exec tauri signer generate --ci --write-keys $key --password $password
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/release.mjs rehearse --public-key-file "$key.pub"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $private = (Get-Content $key -Raw).Trim()
+          "::add-mask::$private"
+          "::add-mask::$password"
+          "TAURI_SIGNING_PRIVATE_KEY=$private" >> $env:GITHUB_ENV
+          "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$password" >> $env:GITHUB_ENV
+      - name: 校验版本号与更新配置
+        id: version
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ env.TAURI_SIGNING_PRIVATE_KEY || secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          if ($env:DRY_RUN -eq "true") { $tag = "v" + (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version }
+          node scripts/set-version.mjs --check $tag
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/release.mjs preflight --tag $tag
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm check:commands
@@ -85,8 +131,8 @@ jobs:
         run: node scripts/release.mjs config --output "$env:RUNNER_TEMP/release.conf.json"
       - name: 构建签名安装包
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ env.TAURI_SIGNING_PRIVATE_KEY || secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm exec tauri build --ci --bundles nsis --config "$env:RUNNER_TEMP/release.conf.json" '--' --locked
       - name: 校验 Authenticode 签名
         if: steps.authenticode.outputs.thumbprint != ''
@@ -99,11 +145,23 @@ jobs:
           if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Thumbprint -ne $env:WINDOWS_CERTIFICATE_THUMBPRINT) {
             throw "安装包的 Authenticode 签名无效：$($signature.StatusMessage)"
           }
-      - name: 生成 latest.json
+      - name: 校验更新签名，生成 latest.json 与更新日志
         env:
           RELEASE_NOTES: ${{ inputs.notes }}
-          UPDATER_PREVIOUS_PUBLIC_KEY: ${{ vars.UPDATER_PREVIOUS_PUBLIC_KEY }}
-        run: node scripts/release.mjs manifest --tag $env:RELEASE_TAG --output "$env:RUNNER_TEMP/release"
+          UPDATER_PREVIOUS_PUBLIC_KEY: ${{ env.DRY_RUN != 'true' && vars.UPDATER_PREVIOUS_PUBLIC_KEY || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release.mjs manifest --tag ${{ steps.version.outputs.tag }} --output "$env:RUNNER_TEMP/release" --github
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "## Release 正文`n" >> $env:GITHUB_STEP_SUMMARY
+          Get-Content "$env:RUNNER_TEMP/release/notes.md" -Raw >> $env:GITHUB_STEP_SUMMARY
+      - name: 演练：测试通道清单与回退清单
+        if: env.DRY_RUN == 'true'
+        run: |
+          $out = "$env:RUNNER_TEMP/release"
+          node scripts/release.mjs channel --manifest "$out/latest.json" --output "$out/beta.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/release.mjs rollback --manifest "$out/latest.json" --from 999.0.0 --output "$out/rollback-latest.json"
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -112,6 +170,7 @@ jobs:
           retention-days: 7
   release:
     needs: build
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -133,4 +192,39 @@ jobs:
           flags=(--draft --verify-tag --title "$RELEASE_TAG" --notes-file release/notes.md)
           if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$RELEASE_TAG" "${flags[@]}" release/*.exe release/*.exe.sig release/latest.json
-          echo "已创建草稿 Release $RELEASE_TAG，核对后在 GitHub 上发布。" >> "$GITHUB_STEP_SUMMARY"
+          echo "已创建草稿 Release $RELEASE_TAG，核对后在 GitHub 上发布。发布后流水线会更新测试通道清单。" >> "$GITHUB_STEP_SUMMARY"
+  channels:
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: updater-channels
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: 计算测试通道清单
+        id: channel
+        run: |
+          gh release download "$TAG" --pattern latest.json --dir "$RUNNER_TEMP/published"
+          node scripts/release.mjs channel --manifest "$RUNNER_TEMP/published/latest.json" --output "$RUNNER_TEMP/beta.json"
+      - name: 发布测试通道清单
+        if: steps.channel.outputs.changed == 'true'
+        run: |
+          if ! gh release view updater-beta > /dev/null 2>&1; then
+            gh release create updater-beta --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "测试通道更新清单" \
+              --notes "应用测试通道读取这里的 beta.json，由发版流水线在每次发布后维护。请保持预发布状态，不要删除。"
+          fi
+          gh release upload updater-beta "$RUNNER_TEMP/beta.json" --clobber
+          echo "测试通道 beta.json 已更新为 $TAG。" >> "$GITHUB_STEP_SUMMARY"

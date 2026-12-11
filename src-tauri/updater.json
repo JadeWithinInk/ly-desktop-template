@@ -1,5 +1,8 @@
 {
   "enabled": false,
-  "endpoint": "",
-  "publicKey": ""
+  "publicKey": "",
+  "endpoints": {
+    "stable": "",
+    "beta": ""
+  }
 }

@@ -155,6 +155,7 @@ fn framework_and_module_settings_survive_reopen() {
             "theme": "dark",
             "mcpEnabled": true,
             "mcpPort": 9100,
+            "updateChannel": "stable",
             "modules": {
                 "labels": { "version": 1, "data": { "prefix": "QA" } },
                 "listing": { "version": 1, "data": { "pageSize": 80 } },
@@ -295,6 +296,23 @@ fn unregistered_module_data_is_preserved_verbatim() {
 }
 
 #[test]
+fn update_channel_defaults_to_stable_without_migration_and_persists() {
+    let dir =
+        seeded(r#"{"schema":2,"theme":"dark","mcpEnabled":false,"mcpPort":8765,"modules":{}}"#);
+    let prefs = modules().open(dir.path()).unwrap();
+    assert_eq!(prefs.get().update_channel, UpdateChannel::Stable);
+    assert_eq!(file_count(&dir), 1);
+    prefs
+        .update(|s| s.update_channel = UpdateChannel::Beta)
+        .unwrap();
+    assert_eq!(stored(&dir)["updateChannel"], "beta");
+    assert_eq!(
+        modules().open(dir.path()).unwrap().get().update_channel,
+        UpdateChannel::Beta
+    );
+}
+
+#[test]
 fn version_one_file_is_migrated_with_user_settings_and_backup() {
     let original = r#"{"schema":1,"theme":"dark","mcpEnabled":true,"mcpPort":9000}"#;
     let dir = seeded(original);
@@ -312,6 +330,7 @@ fn version_one_file_is_migrated_with_user_settings_and_backup() {
             "theme": "dark",
             "mcpEnabled": true,
             "mcpPort": 9000,
+            "updateChannel": "stable",
             "modules": {},
         })
     );

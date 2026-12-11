@@ -1,6 +1,6 @@
 # 应用设置与迁移
 
-应用资料目录下的 `settings.json` 保存用户级设置：框架自己的主题、MCP 启停与端口，以及各业务模块在 `modules.<模块名>` 下的设置。所有读写经过同一把锁，写入先落到同目录的临时文件再替换原文件。随项目复制和导出的选项写成[项目级设置](#项目级设置)，保存在项目的 `portable/settings.json`；项目自己的资源文件放在 `portable/<模块名>/`，见[项目文件与迁移](projects.md)。
+应用资料目录下的 `settings.json` 保存用户级设置：框架自己的主题、MCP 启停与端口、[更新通道](updating.md#更新通道)，以及各业务模块在 `modules.<模块名>` 下的设置。所有读写经过同一把锁，写入先落到同目录的临时文件再替换原文件。随项目复制和导出的选项写成[项目级设置](#项目级设置)，保存在项目的 `portable/settings.json`；项目自己的资源文件放在 `portable/<模块名>/`，见[项目文件与迁移](projects.md)。
 
 ```json
 {
@@ -8,6 +8,7 @@
   "theme": "system",
   "mcpEnabled": false,
   "mcpPort": 8765,
+  "updateChannel": "stable",
   "modules": {
     "example": { "version": 1, "data": { "pageSize": 50 } }
   }

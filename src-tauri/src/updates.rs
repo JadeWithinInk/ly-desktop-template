@@ -1,6 +1,9 @@
 use crate::instance::{Instance, Launch};
 use crate::projects::atomic_file;
+use crate::settings::{Preferences, UpdateChannel};
+use semver::Version;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -60,32 +63,130 @@ pub fn relaunched_after_update(root: &Path, args: &[String], now: SystemTime) ->
 
 #[derive(Default)]
 pub struct Updates {
-    pending: Mutex<Option<Update>>,
+    pending: Mutex<Option<(Update, Status)>>,
     install: Tracker,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Endpoints {
+    stable: String,
+    beta: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Config {
     enabled: bool,
+    #[serde(default)]
     endpoint: String,
+    #[serde(default)]
+    endpoints: Endpoints,
+    #[serde(default)]
     public_key: String,
 }
-#[derive(Serialize)]
+impl Config {
+    fn parse(text: &str) -> Result<Self, String> {
+        serde_json::from_str(text).map_err(|_| "更新配置格式无效".into())
+    }
+
+    fn address(&self, channel: UpdateChannel) -> Option<&str> {
+        match channel {
+            UpdateChannel::Stable => {
+                filled(&self.endpoints.stable).or_else(|| filled(&self.endpoint))
+            }
+            UpdateChannel::Beta => filled(&self.endpoints.beta),
+        }
+    }
+
+    fn channels(&self) -> Vec<UpdateChannel> {
+        if !self.enabled {
+            return Vec::new();
+        }
+        [UpdateChannel::Stable, UpdateChannel::Beta]
+            .into_iter()
+            .filter(|c| self.address(*c).is_some())
+            .collect()
+    }
+
+    fn route(&self, wanted: UpdateChannel) -> Option<(UpdateChannel, &str)> {
+        [wanted, UpdateChannel::Stable]
+            .into_iter()
+            .find_map(|c| self.address(c).map(|address| (c, address)))
+    }
+}
+
+fn filled(text: &str) -> Option<&str> {
+    Some(text.trim()).filter(|s| !s.is_empty())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Offer {
+    Upgrade,
+    Rollback,
+}
+
+fn rollback_from(manifest: &Value) -> Vec<Version> {
+    manifest
+        .get("rollback_from")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|v| Version::parse(v.trim()).ok())
+        .collect()
+}
+
+fn offer(current: &Version, remote: &Version, rollback_from: &[Version]) -> Option<Offer> {
+    if remote > current {
+        Some(Offer::Upgrade)
+    } else if remote < current && rollback_from.contains(current) {
+        Some(Offer::Rollback)
+    } else {
+        None
+    }
+}
+
+fn judge(update: &Update) -> Result<Option<Offer>, String> {
+    let parse = |v: &str| Version::parse(v).map_err(|e| format!("版本号无效：{v}（{e}）"));
+    Ok(offer(
+        &parse(&update.current_version)?,
+        &parse(&update.version)?,
+        &rollback_from(&update.raw_json),
+    ))
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct Status {
     status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     notes: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    rollback: bool,
+    channel: UpdateChannel,
+    channels: Vec<UpdateChannel>,
 }
 impl Status {
-    fn available(update: &Update) -> Self {
+    fn new(status: &'static str, channel: UpdateChannel, channels: Vec<UpdateChannel>) -> Self {
         Self {
-            status: "available",
-            version: Some(update.version.clone()),
-            notes: update.body.clone(),
+            status,
+            version: None,
+            notes: None,
+            rollback: false,
+            channel,
+            channels,
         }
+    }
+
+    fn available(mut self, update: &Update, offer: Offer) -> Self {
+        self.status = "available";
+        self.version = Some(update.version.clone());
+        self.notes = update.body.clone();
+        self.rollback = offer == Offer::Rollback;
+        self
     }
 }
 
@@ -219,25 +320,21 @@ pub fn update_progress(state: State<'_, Updates>) -> Progress {
 pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<Status, String> {
     let mut pending = state.pending.lock().await;
     if state.install.busy()
-        && let Some(update) = pending.as_ref()
+        && let Some((_, status)) = pending.as_ref()
     {
-        return Ok(Status::available(update));
+        return Ok(status.clone());
     }
     if let Some(progress) = state.install.clear_failure() {
         publish(&app, progress);
     }
     *pending = None;
-    let config: Config =
-        serde_json::from_str(include_str!("../updater.json")).map_err(|_| "更新配置格式无效")?;
-    let mut status = Status {
-        status: "unconfigured",
-        version: None,
-        notes: None,
+    let config = Config::parse(include_str!("../updater.json"))?;
+    let wanted = app.state::<Preferences>().get().update_channel;
+    let channels = config.channels();
+    let Some((channel, address)) = config.route(wanted).filter(|_| config.enabled) else {
+        return Ok(Status::new("unconfigured", wanted, channels));
     };
-    if !config.enabled {
-        return Ok(status);
-    }
-    let endpoint = Url::parse(&config.endpoint).map_err(|_| "更新源地址无效")?;
+    let endpoint = Url::parse(address).map_err(|_| "更新源地址无效")?;
     if endpoint.scheme() != "https" || config.public_key.trim().is_empty() {
         return Err("更新服务需要 HTTPS 地址和验签公钥".into());
     }
@@ -246,6 +343,7 @@ pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<S
         .endpoints(vec![endpoint])
         .map_err(|e| e.to_string())?
         .pubkey(config.public_key)
+        .version_comparator(|current, release| release.version != current)
         .timeout(CHECK_TIMEOUT)
         .configure_client(|client| {
             client
@@ -254,19 +352,25 @@ pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<S
         })
         .build()
         .map_err(|e| e.to_string())?;
-    *pending = updater
+    let found = updater
         .check()
         .await
         .map_err(|e| format!("检查更新失败：{e}"))?;
-    if let Some(update) = pending.as_ref() {
-        if update.download_url.scheme() != "https" {
-            *pending = None;
-            return Err("更新包下载地址必须使用 HTTPS".into());
-        }
-        status = Status::available(update);
-    } else {
-        status.status = "current";
+    let status = Status::new("current", channel, channels);
+    let Some(update) = found else {
+        return Ok(status);
+    };
+    let Some(offer) = judge(&update)? else {
+        return Ok(status);
+    };
+    if update.download_url.scheme() != "https" {
+        return Err("更新包下载地址必须使用 HTTPS".into());
     }
+    if offer == Offer::Rollback {
+        tracing::warn!(from = %update.current_version, to = %update.version, "更新源声明当前版本已撤回，提供回退");
+    }
+    let status = status.available(&update, offer);
+    *pending = Some((update, status.clone()));
     Ok(status)
 }
 
@@ -278,7 +382,7 @@ pub async fn update_install(
 ) -> Result<(), String> {
     let mut update = {
         let pending = state.pending.lock().await;
-        let update = pending.as_ref().ok_or("请先检查可用更新")?;
+        let (update, _) = pending.as_ref().ok_or("请先检查可用更新")?;
         if update.version != expected_version {
             return Err("可用版本已变更，请重新检查并确认安装".into());
         }
@@ -314,6 +418,122 @@ pub async fn update_install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn v(text: &str) -> Version {
+        Version::parse(text).unwrap()
+    }
+
+    #[test]
+    fn only_higher_versions_are_offered_unless_the_manifest_withdraws_the_current_one() {
+        let none: &[Version] = &[];
+        assert_eq!(offer(&v("1.2.0"), &v("1.3.0"), none), Some(Offer::Upgrade));
+        assert_eq!(
+            offer(&v("1.3.0-beta.2"), &v("1.3.0"), none),
+            Some(Offer::Upgrade)
+        );
+        assert_eq!(
+            offer(&v("1.3.0-beta.1"), &v("1.3.0-beta.2"), none),
+            Some(Offer::Upgrade)
+        );
+        assert_eq!(offer(&v("1.3.0"), &v("1.3.0"), none), None);
+        assert_eq!(offer(&v("1.4.0-beta.1"), &v("1.3.0"), none), None);
+        assert_eq!(offer(&v("1.3.0"), &v("1.2.0"), none), None);
+
+        let withdrawn = [v("1.3.0"), v("1.3.1")];
+        assert_eq!(
+            offer(&v("1.3.0"), &v("1.2.0"), &withdrawn),
+            Some(Offer::Rollback)
+        );
+        assert_eq!(
+            offer(&v("1.3.1"), &v("1.2.0"), &withdrawn),
+            Some(Offer::Rollback)
+        );
+        assert_eq!(offer(&v("1.3.2"), &v("1.2.0"), &withdrawn), None);
+        assert_eq!(offer(&v("1.2.0"), &v("1.2.0"), &withdrawn), None);
+        assert_eq!(
+            offer(&v("1.1.0"), &v("1.2.0"), &withdrawn),
+            Some(Offer::Upgrade)
+        );
+    }
+
+    #[test]
+    fn withdrawn_versions_are_read_from_the_manifest_and_invalid_entries_are_ignored() {
+        let manifest = serde_json::json!({
+            "version": "1.2.0",
+            "rollback_from": ["1.3.0", " 1.3.1 ", "v1.3.2", 7, "坏版本"]
+        });
+        assert_eq!(rollback_from(&manifest), vec![v("1.3.0"), v("1.3.1")]);
+        assert!(rollback_from(&serde_json::json!({ "version": "1.2.0" })).is_empty());
+        assert!(rollback_from(&serde_json::json!({ "rollback_from": "1.3.0" })).is_empty());
+    }
+
+    #[test]
+    fn channels_follow_the_configured_endpoints_and_keep_the_legacy_format() {
+        let legacy = Config::parse(
+            r#"{ "enabled": true, "endpoint": "https://a/latest.json", "publicKey": "k" }"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.channels(), vec![UpdateChannel::Stable]);
+        assert_eq!(
+            legacy.route(UpdateChannel::Beta),
+            Some((UpdateChannel::Stable, "https://a/latest.json"))
+        );
+
+        let both = Config::parse(
+            r#"{ "enabled": true, "publicKey": "k",
+                 "endpoints": { "stable": "https://a/latest.json", "beta": "https://a/beta.json" } }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            both.channels(),
+            vec![UpdateChannel::Stable, UpdateChannel::Beta]
+        );
+        assert_eq!(
+            both.route(UpdateChannel::Stable),
+            Some((UpdateChannel::Stable, "https://a/latest.json"))
+        );
+        assert_eq!(
+            both.route(UpdateChannel::Beta),
+            Some((UpdateChannel::Beta, "https://a/beta.json"))
+        );
+
+        let preferred = Config::parse(
+            r#"{ "enabled": true, "endpoint": "https://old/latest.json",
+                 "endpoints": { "stable": "https://new/latest.json" } }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            preferred.route(UpdateChannel::Stable),
+            Some((UpdateChannel::Stable, "https://new/latest.json"))
+        );
+
+        let disabled = Config::parse(
+            r#"{ "enabled": false, "endpoints": { "stable": "https://a/latest.json" } }"#,
+        )
+        .unwrap();
+        assert!(disabled.channels().is_empty());
+
+        let template = Config::parse(include_str!("../updater.json")).unwrap();
+        assert!(!template.enabled);
+        assert_eq!(template.route(UpdateChannel::Stable), None);
+    }
+
+    #[test]
+    fn status_reports_the_channel_and_marks_only_rollbacks() {
+        let status = Status::new(
+            "current",
+            UpdateChannel::Beta,
+            vec![UpdateChannel::Stable, UpdateChannel::Beta],
+        );
+        assert_eq!(
+            serde_json::to_value(&status).unwrap(),
+            serde_json::json!({
+                "status": "current",
+                "channel": "beta",
+                "channels": ["stable", "beta"]
+            })
+        );
+    }
 
     #[test]
     fn relaunch_with_recorded_arguments_is_recognized_once_within_the_window() {

@@ -13,6 +13,7 @@ import type {
   Tasks,
   Theme,
   Update,
+  UpdateChannel,
   UpdateProgress,
 } from "./desktop";
 
@@ -20,6 +21,7 @@ export type Commands = {
   app_info: { result: AppInfo };
   get_settings: { result: Settings };
   set_theme: { args: { theme: Theme }; result: Settings };
+  set_update_channel: { args: { channel: UpdateChannel }; result: Settings };
   module_settings_get: {
     args: { module: ModuleName };
     result: ModuleSettings<unknown>;

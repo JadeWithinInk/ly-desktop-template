@@ -97,7 +97,7 @@ pnpm sync-template --ref v0.3.0
 | --- | --- | --- |
 | 框架区 | `src-tauri/src/` 下除示例与产品模块外的文件（`projects/`、`settings/`、`diagnostics/`、`licensing/`、`tasks.rs`、`instance.rs` 等）；`src/app/`（`modules.tsx` 除外）、`src/layout/`、`src/i18n/` 的框架部分、`src/desktop.ts`；`scripts/`、`smoke/desktop.ts`、`.github/workflows/`；`docs/` 中的框架文档 | 不改。确需改动时同步提给模板 |
 | 产品身份 | 见上表的身份文件与图标 | 由初始化脚本维护，同步时自动回正 |
-| 产品区 | 产品自己的 Rust 模块与页面、`*.messages.ts`、`src/app/modules.tsx`、`src-tauri/updater.json`、`src-tauri/runtime.json`、产品自己的测试与文档 | 自由修改 |
+| 产品区 | 产品自己的 Rust 模块与页面、`*.messages.ts`、`src/app/modules.tsx`、`src-tauri/updater.json`、`src-tauri/runtime.json`、`CHANGELOG.md`、产品自己的测试与文档 | 自由修改 |
 | 示例模块 | `src-tauri/src/example_note.rs`、`example_settings.rs`、`src/pages/ExamplePage.tsx`、`example.messages.ts` | 产品删除；之后模板对它们的修改按 modify/delete 保留删除 |
 | 共享注册点 | `src-tauri/src/main.rs` 的 `mod`、设置与诊断的 `.module(...)`、`generate_handler!`；`src/commands.ts`；`src/i18n/locales.ts`；`src-tauri/src/mcp.rs` 的 `product_tools`；设置页的示例卡片 | 产品条目集中写成一段，放在框架条目之后，不穿插、不改动框架条目的顺序与格式。模板在框架段增删条目时，Git 通常能自动合并；冲突时保留双方条目 |
 
