@@ -40,6 +40,7 @@ Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust
 ## 派生新产品
 
 - [初始化名称、应用标识与图标](docs/initialization.md)。初始化后在 [modules.tsx](src/app/modules.tsx) 注册产品页面。
+- [跟进模板更新](docs/template-sync.md)。`pnpm sync-template` 在独立分支上合并模板新版本，首次接入自动识别派生基点，产品身份文件自动回正、已删除的示例保持删除；文中划分了框架区与产品区，减少同步冲突。
 - [界面文案与多语言](docs/i18n.md)。前端文案集中在消息表，按类型化的键取词，日期与数字按当前语言格式化；业务模块登记自己的文案，`pnpm check:i18n` 拦截消息表之外新出现的中文字面量。模板只注册简体中文。
 - [前后端命令](docs/commands.md)。新增 Rust 命令后在命令表登记，前端调用的命令名、参数与返回类型由 `pnpm typecheck` 和 `pnpm check:commands` 校验。
 - [应用设置与迁移](docs/settings.md)。业务模块在设置文件中注册自己的类型化设置，旧版本文件逐级迁移。
