@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkRust } from "./lib/rust-i18n.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const srcDir = join(root, "src");
@@ -162,6 +163,7 @@ const files = sourceFiles(srcDir);
 const results = files.map(check);
 const problems = results.flatMap((r) => r.problems);
 const exempted = results.reduce((sum, r) => sum + r.exempted, 0);
+const rust = checkRust(root);
 if (problems.length) {
   console.error(
     "消息表（*.messages.ts）之外出现中日韩字符字面量，或豁免标记有误：",
@@ -173,5 +175,16 @@ if (problems.length) {
   process.exitCode = 1;
 } else
   console.log(
-    `已检查 ${files.length} 个源文件，消息表之外没有中日韩字符字面量（豁免 ${exempted} 处）。`,
+    `已检查 ${files.length} 个前端源文件，消息表之外没有中日韩字符字面量（豁免 ${exempted} 处）。`,
+  );
+if (rust.problems.length) {
+  console.error("Rust 侧文案有误：");
+  for (const problem of rust.problems) console.error(`  - ${problem}`);
+  console.error(
+    `显示给用户的文案用 text!("区域.键", 参数 = 值) 写入 src-tauri/src/i18n/*.json 或 src-tauri/src/product/messages/*.json，各语言同时提供；日志与断言不受限制；确需保留的，在同一行或上一行加 // ${marker} 理由。写法见 docs/i18n.md。`,
+  );
+  process.exitCode = 1;
+} else
+  console.log(
+    `已检查 ${rust.files} 个 Rust 源文件与各语言的 Rust 消息表（豁免 ${rust.exempted} 处）。`,
   );

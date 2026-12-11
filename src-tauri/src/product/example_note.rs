@@ -1,4 +1,5 @@
 use super::example_settings::ExampleProjectSettings;
+use crate::i18n::{Text, text};
 use crate::projects::{ProjectContext, ProjectModule, Projects, atomic_file};
 use crate::tasks::{NewTask, TaskHandle, Tasks};
 use serde::Serialize;
@@ -49,7 +50,10 @@ fn load(project: &ProjectContext) -> io::Result<Note> {
 
 fn save(project: &ProjectContext, text: &str) -> io::Result<Note> {
     if text.chars().count() > MAX_CHARS {
-        return Err(io::Error::other(format!("备注最长 {MAX_CHARS} 字符")));
+        return Err(io::Error::other(text!(
+            "example.noteTooLong",
+            max = MAX_CHARS
+        )));
     }
     atomic_file(&project.portable_dir(MODULE)?.join("note.txt"), |file| {
         file.write_all(text.as_bytes())
@@ -68,8 +72,8 @@ fn load_current(projects: &Projects) -> io::Result<Option<Note>> {
 }
 
 #[tauri::command(async)]
-pub fn example_note_read(projects: State<'_, Projects>) -> Result<Option<Note>, String> {
-    load_current(&projects).map_err(|err| err.to_string())
+pub fn example_note_read(projects: State<'_, Projects>) -> Result<Option<Note>, Text> {
+    load_current(&projects).map_err(Text::from)
 }
 
 #[tauri::command(async)]
@@ -77,11 +81,11 @@ pub fn example_note_write(
     projects: State<'_, Projects>,
     project_id: String,
     text: String,
-) -> Result<Note, String> {
+) -> Result<Note, Text> {
     projects
         .context(&project_id)
         .and_then(|project| save(&project, &text))
-        .map_err(|err| err.to_string())
+        .map_err(Text::from)
 }
 
 pub struct NoteDiagnostics(pub Projects);
@@ -108,37 +112,39 @@ fn write_report(project: &ProjectContext) -> io::Result<()> {
         .settings::<ExampleProjectSettings>()
         .map_err(io::Error::other)?
         .report_title;
-    let report = format!(
-        "{title}\n项目：{}\n生成时间：{}\n备注字数：{}\n",
-        project.name(),
-        chrono::Local::now().to_rfc3339(),
-        note.text.chars().count()
-    );
+    let report = text!(
+        "example.report.content",
+        title = title,
+        project = project.name(),
+        time = chrono::Local::now().to_rfc3339(),
+        chars = note.text.chars().count(),
+    )
+    .localized();
     atomic_file(&project.portable_dir(MODULE)?.join(REPORT_FILE), |file| {
         file.write_all(report.as_bytes())
     })
 }
 
-async fn generate_report(task: TaskHandle, step_delay: Duration) -> Result<String, String> {
+async fn generate_report(task: TaskHandle, step_delay: Duration) -> Result<Text, Text> {
     for step in 1..=REPORT_STEPS {
         task.progress(
             Some(f64::from(step - 1) / f64::from(REPORT_STEPS)),
-            format!("正在整理第 {step}/{REPORT_STEPS} 部分"),
+            text!("example.report.step", step = step, total = REPORT_STEPS),
         );
         task.sleep(step_delay).await?;
     }
     task.check()?;
-    task.progress(Some(1.0), "正在写入报告");
+    task.progress(Some(1.0), text!("example.report.writing"));
     let project = task.project()?;
-    write_report(&project).map_err(|e| format!("写入报告失败：{e}"))?;
-    Ok(format!("已写入项目「{}」", project.name()))
+    write_report(&project).map_err(|e| text!("example.report.writeFailed", error = e))?;
+    Ok(text!("example.report.done", project = project.name()))
 }
 
-fn start_report(tasks: &Tasks, project_id: String, step_delay: Duration) -> Result<u64, String> {
+fn start_report(tasks: &Tasks, project_id: String, step_delay: Duration) -> Result<u64, Text> {
     tasks.start(
         NewTask {
             module: MODULE,
-            title: "生成示例报告".into(),
+            title: text!("example.report.title"),
             project_id: Some(project_id),
         },
         move |task| generate_report(task, step_delay),
@@ -146,7 +152,7 @@ fn start_report(tasks: &Tasks, project_id: String, step_delay: Duration) -> Resu
 }
 
 #[tauri::command]
-pub fn example_report_start(tasks: State<'_, Tasks>, project_id: String) -> Result<u64, String> {
+pub fn example_report_start(tasks: State<'_, Tasks>, project_id: String) -> Result<u64, Text> {
     start_report(&tasks, project_id, REPORT_STEP_DELAY)
 }
 

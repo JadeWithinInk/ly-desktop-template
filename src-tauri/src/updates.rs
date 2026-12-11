@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use crate::instance::{Instance, Launch};
 use crate::projects::atomic_file;
 use crate::settings::{Preferences, UpdateChannel};
@@ -86,8 +87,8 @@ struct Config {
     public_key: String,
 }
 impl Config {
-    fn parse(text: &str) -> Result<Self, String> {
-        serde_json::from_str(text).map_err(|_| "更新配置格式无效".into())
+    fn parse(source: &str) -> Result<Self, Text> {
+        serde_json::from_str(source).map_err(|_| text!("updates.configInvalid"))
     }
 
     fn address(&self, channel: UpdateChannel) -> Option<&str> {
@@ -147,8 +148,11 @@ fn offer(current: &Version, remote: &Version, rollback_from: &[Version]) -> Opti
     }
 }
 
-fn judge(update: &Update) -> Result<Option<Offer>, String> {
-    let parse = |v: &str| Version::parse(v).map_err(|e| format!("版本号无效：{v}（{e}）"));
+fn judge(update: &Update) -> Result<Option<Offer>, Text> {
+    let parse = |v: &str| {
+        Version::parse(v)
+            .map_err(|e| text!("updates.versionInvalid", version = v, error = e.to_string()))
+    };
     Ok(offer(
         &parse(&update.current_version)?,
         &parse(&update.version)?,
@@ -209,7 +213,7 @@ enum Phase {
     },
     Failed {
         version: String,
-        error: String,
+        error: Text,
     },
 }
 impl Phase {
@@ -257,10 +261,10 @@ impl Tracker {
     fn busy(&self) -> bool {
         self.state().progress.phase.busy()
     }
-    fn begin(&self, version: &str) -> Result<Progress, String> {
+    fn begin(&self, version: &str) -> Result<Progress, Text> {
         let mut state = self.state();
         if state.progress.phase.busy() {
-            return Err("更新正在下载或安装，请等待完成".into());
+            return Err(text!("updates.busy"));
         }
         state.published = None;
         Ok(state.enter(Phase::Downloading {
@@ -294,7 +298,7 @@ impl Tracker {
         let version = state.progress.phase.version().to_owned();
         state.enter(Phase::Installing { version })
     }
-    fn fail(&self, error: String) -> Progress {
+    fn fail(&self, error: Text) -> Progress {
         let mut state = self.state();
         let version = state.progress.phase.version().to_owned();
         state.enter(Phase::Failed { version, error })
@@ -317,7 +321,7 @@ pub fn update_progress(state: State<'_, Updates>) -> Progress {
 }
 
 #[tauri::command]
-pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<Status, String> {
+pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<Status, Text> {
     let mut pending = state.pending.lock().await;
     if state.install.busy()
         && let Some((_, status)) = pending.as_ref()
@@ -334,16 +338,16 @@ pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<S
     let Some((channel, address)) = config.route(wanted).filter(|_| config.enabled) else {
         return Ok(Status::new("unconfigured", wanted, channels));
     };
-    let endpoint = Url::parse(address).map_err(|_| "更新源地址无效")?;
+    let endpoint = Url::parse(address).map_err(|_| text!("updates.endpointInvalid"))?;
     if endpoint.scheme() != "https" || config.public_key.trim().is_empty() {
-        return Err("更新服务需要 HTTPS 地址和验签公钥".into());
+        return Err(text!("updates.httpsRequired"));
     }
     let exiting = app.clone();
     let updater = app
         .updater_builder()
         .on_before_exit(move || crate::diagnostics::end_session(&exiting))
         .endpoints(vec![endpoint])
-        .map_err(|e| e.to_string())?
+        .map_err(|e| Text::Raw(e.to_string()))?
         .pubkey(config.public_key)
         .version_comparator(|current, release| release.version != current)
         .timeout(CHECK_TIMEOUT)
@@ -353,11 +357,11 @@ pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<S
                 .read_timeout(STALL_TIMEOUT)
         })
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Text::Raw(e.to_string()))?;
     let found = updater
         .check()
         .await
-        .map_err(|e| format!("检查更新失败：{e}"))?;
+        .map_err(|e| text!("updates.checkFailed", error = e.to_string()))?;
     let status = Status::new("current", channel, channels);
     let Some(update) = found else {
         return Ok(status);
@@ -366,7 +370,7 @@ pub async fn update_check(app: AppHandle, state: State<'_, Updates>) -> Result<S
         return Ok(status);
     };
     if update.download_url.scheme() != "https" {
-        return Err("更新包下载地址必须使用 HTTPS".into());
+        return Err(text!("updates.downloadHttpsRequired"));
     }
     if offer == Offer::Rollback {
         tracing::warn!(from = %update.current_version, to = %update.version, "更新源声明当前版本已撤回，提供回退");
@@ -381,12 +385,14 @@ pub async fn update_install(
     app: AppHandle,
     expected_version: String,
     state: State<'_, Updates>,
-) -> Result<(), String> {
+) -> Result<(), Text> {
     let mut update = {
         let pending = state.pending.lock().await;
-        let (update, _) = pending.as_ref().ok_or("请先检查可用更新")?;
+        let (update, _) = pending
+            .as_ref()
+            .ok_or_else(|| text!("updates.checkFirst"))?;
         if update.version != expected_version {
-            return Err("可用版本已变更，请重新检查并确认安装".into());
+            return Err(text!("updates.versionChanged"));
         }
         publish(&app, state.install.begin(&update.version)?);
         update.clone()
@@ -411,7 +417,7 @@ pub async fn update_install(
     result.map_err(|e| {
         forget_relaunch(&root);
         crate::diagnostics::resume_session(&app);
-        let error = format!("安装更新失败：{e}");
+        let error = text!("updates.installFailed", error = e.to_string());
         tracing::warn!(version = %update.version, reason = %e, "更新未安装");
         publish(&app, state.install.fail(error.clone()));
         error

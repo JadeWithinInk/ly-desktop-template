@@ -1,8 +1,9 @@
 use super::{
-    CONTENTS, Diagnostics, EXCLUDED, Snapshot,
+    Diagnostics, Snapshot, contents, excluded, module_contents,
     session::{self, PreviousRun, Session},
     upload::{self, AppMeta, Config, Job, Request, Trigger},
 };
+use crate::i18n::{Text, text};
 use crate::settings::Preferences;
 use crate::tasks::{NewTask, Tasks};
 use serde::Serialize;
@@ -33,21 +34,21 @@ impl Drop for Busy {
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     path: String,
-    description: String,
+    description: Text,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadStatus {
     configured: bool,
-    problem: Option<String>,
+    problem: Option<Text>,
     destination: Option<String>,
     max_bytes: u64,
     auto_send: bool,
     sending: bool,
     pending_crash: Option<PreviousRun>,
     contents: Vec<Item>,
-    excluded: &'static [&'static str],
+    excluded: Vec<Text>,
     description_limit: usize,
     contact_limit: usize,
 }
@@ -61,17 +62,17 @@ fn status(app: &AppHandle) -> UploadStatus {
         Err(problem) => (true, None, Some(problem)),
     };
     let support = app.try_state::<Support>();
-    let mut contents: Vec<Item> = CONTENTS
-        .iter()
+    let mut contents: Vec<Item> = contents()
+        .into_iter()
         .map(|(path, description)| Item {
-            path: (*path).into(),
-            description: (*description).into(),
+            path: path.into(),
+            description,
         })
         .collect();
     if let Some(diagnostics) = app.try_state::<Diagnostics>() {
         contents.extend(diagnostics.module_names().map(|name| Item {
             path: format!("modules/{name}/"),
-            description: format!("业务模块 {name} 提供的诊断信息"),
+            description: module_contents(name),
         }));
     }
     UploadStatus {
@@ -92,33 +93,33 @@ fn status(app: &AppHandle) -> UploadStatus {
             .then(|| support.and_then(|s| s.session.pending()))
             .flatten(),
         contents,
-        excluded: EXCLUDED,
+        excluded: excluded(),
         description_limit: upload::DESCRIPTION_LIMIT,
         contact_limit: upload::CONTACT_LIMIT,
     }
 }
 
-fn start(app: &AppHandle, request: Request) -> Result<u64, String> {
+fn start(app: &AppHandle, request: Request) -> Result<u64, Text> {
     let target = Config::bundled()?.ready()?;
     let request = request.checked()?;
     let support = app
         .try_state::<Support>()
-        .ok_or("诊断回传尚未就绪，请稍后重试")?;
+        .ok_or_else(|| text!("diagnostics.upload.notReady"))?;
     if support.busy.swap(true, Ordering::SeqCst) {
-        return Err("已有诊断包正在发送，请等待完成或在后台任务中取消".into());
+        return Err(text!("diagnostics.upload.busy"));
     }
     let busy = Busy(support.busy.clone());
     let dir = support.dir.clone();
     let title = match request.previous_run {
-        Some(_) => "发送诊断包（上次异常退出）",
-        None => "发送诊断包",
+        Some(_) => text!("diagnostics.upload.titleAfterCrash"),
+        None => text!("diagnostics.upload.title"),
     };
     let modules = app.state::<Diagnostics>().0.clone();
     let handle = app.clone();
     app.state::<Tasks>().start(
         NewTask {
             module: upload::MODULE,
-            title: title.into(),
+            title,
             project_id: None,
         },
         move |task| async move {
@@ -136,7 +137,7 @@ fn start(app: &AppHandle, request: Request) -> Result<u64, String> {
                     .deliver(Arc::new(task))
             })
             .await
-            .map_err(|e| format!("诊断包发送任务失败：{e}"))?
+            .map_err(|e| text!("diagnostics.upload.aborted", error = e.to_string()))?
         },
     )
 }
@@ -198,7 +199,7 @@ pub fn diagnostics_upload_start(
     description: String,
     contact: String,
     after_crash: bool,
-) -> Result<u64, String> {
+) -> Result<u64, Text> {
     let support = app.try_state::<Support>();
     let previous_run = support
         .as_ref()
@@ -220,7 +221,7 @@ pub fn diagnostics_upload_start(
 }
 
 #[tauri::command]
-pub fn diagnostics_auto_send_set(app: AppHandle, enabled: bool) -> Result<UploadStatus, String> {
+pub fn diagnostics_auto_send_set(app: AppHandle, enabled: bool) -> Result<UploadStatus, Text> {
     Config::bundled()?.ready()?;
     app.state::<Preferences>()
         .update(|s| s.diagnostics_auto_send = enabled)?;

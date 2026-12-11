@@ -16,7 +16,7 @@ impl Default for Listing {
 impl ModuleSettings for Listing {
     const NAME: &'static str = "listing";
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), crate::i18n::Text> {
         if (10..=200).contains(&self.page_size) {
             Ok(())
         } else {
@@ -182,16 +182,19 @@ fn rejected_values_keep_the_saved_file() {
     };
 
     assert_eq!(
-        save("listing", json!({ "pageSize": 5 })).unwrap_err(),
+        save("listing", json!({ "pageSize": 5 }))
+            .unwrap_err()
+            .to_string(),
         "每页条数范围为 10–200"
     );
     assert!(
         save("listing", json!({ "pageSize": "many" }))
             .unwrap_err()
+            .to_string()
             .starts_with("设置内容无效")
     );
     assert_eq!(
-        save("absent", json!({})).unwrap_err(),
+        save("absent", json!({})).unwrap_err().to_string(),
         "未注册的项目设置模块：absent"
     );
     assert!(
@@ -207,7 +210,7 @@ fn reads_and_writes_follow_the_current_project() {
     let f = fixture();
     assert_eq!(
         current_view(&f.preferences, &f.projects, "listing").unwrap_err(),
-        NO_PROJECT
+        text!("settings.noProject")
     );
     let first = f.projects.create_for_test("A");
     let second = f.projects.create_for_test("B");
@@ -261,7 +264,7 @@ fn deleted_project_refuses_settings_without_recreating_it() {
 
     assert_eq!(
         current_view(&f.preferences, &f.projects, "listing").unwrap_err(),
-        NO_PROJECT
+        text!("settings.noProject")
     );
     assert!(project.settings::<Listing>().is_err());
     assert!(project.update_settings::<Listing>(|_| {}).is_err());
@@ -324,7 +327,7 @@ fn damaged_module_is_reset_alone_and_reported_until_saved() {
     assert_eq!(backups.len(), 1);
     assert_eq!(fs::read_to_string(&backups[0]).unwrap(), original);
     let name = backups[0].file_name().unwrap().to_str().unwrap();
-    let problem = view.problem.unwrap();
+    let problem = view.problem.unwrap().to_string();
     assert!(problem.contains("已恢复默认值") && problem.contains(&format!("local/{name}")));
     let file = stored(&project);
     assert!(file["modules"].get("listing").is_none());
@@ -339,7 +342,7 @@ fn damaged_module_is_reset_alone_and_reported_until_saved() {
             .is_none()
     );
     let again = current_view(&f.preferences, &f.projects, "listing").unwrap();
-    assert_eq!(again.problem.as_deref(), Some(problem.as_str()));
+    assert_eq!(again.problem.map(|p| p.to_string()), Some(problem));
 
     let saved = save_view(
         &f.preferences,
@@ -398,7 +401,12 @@ fn unreadable_file_is_moved_to_local_and_every_module_reports_it() {
         assert_eq!(fs::read_to_string(&backups[0]).unwrap(), original);
         assert!(!file(&project).exists());
         let name = backups[0].file_name().unwrap().to_str().unwrap();
-        assert!(view.problem.unwrap().contains(&format!("local/{name}")));
+        assert!(
+            view.problem
+                .unwrap()
+                .to_string()
+                .contains(&format!("local/{name}"))
+        );
         assert!(
             current_view(&f.preferences, &f.projects, "labels")
                 .unwrap()
@@ -438,7 +446,7 @@ fn newer_module_version_is_read_only_and_kept() {
 
     let view = current_view(&f.preferences, &f.projects, "listing").unwrap();
     assert_eq!(view.value, json!({ "pageSize": 50 }));
-    assert!(view.problem.unwrap().contains("更高版本"));
+    assert!(view.problem.unwrap().to_string().contains("更高版本"));
     assert_eq!(project.settings::<Listing>().unwrap(), Listing::default());
     assert_eq!(
         save_view(
@@ -449,7 +457,7 @@ fn newer_module_version_is_read_only_and_kept() {
             json!({ "pageSize": 20 })
         )
         .unwrap_err(),
-        FROZEN
+        frozen()
     );
     assert!(project.update_settings::<Listing>(|_| {}).is_err());
     assert!(project.clear_settings::<Listing>().is_err());
@@ -471,7 +479,7 @@ fn newer_file_schema_freezes_every_module_and_keeps_the_file() {
 
     let view = current_view(&f.preferences, &f.projects, "labels").unwrap();
     assert_eq!(view.value, json!({ "prefix": "" }));
-    assert!(view.problem.unwrap().contains("更高版本（2）"));
+    assert!(view.problem.unwrap().to_string().contains("更高版本（2）"));
     assert!(project.update_settings::<Labels>(|_| {}).is_err());
     assert!(
         save_view(

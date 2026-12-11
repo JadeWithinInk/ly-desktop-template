@@ -14,7 +14,7 @@ impl Default for Listing {
 impl ModuleSettings for Listing {
     const NAME: &'static str = "listing";
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), crate::i18n::Text> {
         if (10..=200).contains(&self.page_size) {
             Ok(())
         } else {
@@ -157,6 +157,7 @@ fn framework_and_module_settings_survive_reopen() {
             "mcpPort": 9100,
             "diagnosticsAutoSend": false,
             "updateChannel": "stable",
+            "language": "system",
             "modules": {
                 "labels": { "version": 1, "data": { "prefix": "QA" } },
                 "listing": { "version": 1, "data": { "pageSize": 80 } },
@@ -184,12 +185,20 @@ fn rejected_module_value_keeps_saved_value_and_file() {
     let before = fs::read(dir.path().join("settings.json")).unwrap();
 
     let out_of_range = prefs.set_module_value("listing", json!({ "pageSize": 5 }));
-    assert_eq!(out_of_range.unwrap_err(), "每页条数范围为 10–200");
+    assert_eq!(
+        out_of_range.unwrap_err().to_string(),
+        "每页条数范围为 10–200"
+    );
     let wrong_type = prefs.set_module_value("listing", json!({ "pageSize": "many" }));
-    assert!(wrong_type.unwrap_err().starts_with("设置内容无效"));
+    assert!(
+        wrong_type
+            .unwrap_err()
+            .to_string()
+            .starts_with("设置内容无效")
+    );
     assert!(prefs.update_module::<Listing>(|s| s.page_size = 0).is_err());
     let unknown = prefs.set_module_value("absent", json!({}));
-    assert_eq!(unknown.unwrap_err(), "未注册的设置模块：absent");
+    assert_eq!(unknown.unwrap_err().to_string(), "未注册的设置模块：absent");
     assert!(prefs.module_view("absent").is_err());
 
     assert_eq!(prefs.module::<Listing>().page_size, 80);
@@ -226,7 +235,7 @@ fn damaged_module_falls_back_alone_and_original_file_is_kept() {
     assert_eq!(fs::read_to_string(&backups[0]).unwrap(), original);
     let damaged = prefs.module_view("listing").unwrap();
     assert_eq!(damaged.value, json!({ "pageSize": 50 }));
-    let problem = damaged.problem.unwrap();
+    let problem = damaged.problem.unwrap().to_string();
     assert!(problem.contains("已恢复默认值"));
     assert!(problem.contains(backups[0].file_name().unwrap().to_str().unwrap()));
     let file = stored(&dir);
@@ -333,6 +342,7 @@ fn version_one_file_is_migrated_with_user_settings_and_backup() {
             "mcpPort": 9000,
             "diagnosticsAutoSend": false,
             "updateChannel": "stable",
+            "language": "system",
             "modules": {},
         })
     );
@@ -429,7 +439,7 @@ fn newer_schema_is_refused_and_file_left_untouched() {
     let original = r#"{"schema":3,"theme":"dark","future":true}"#;
     let dir = seeded(original);
     let error = modules().open(dir.path()).err().unwrap();
-    assert_eq!(error, "设置版本 3 高于本应用支持的版本");
+    assert_eq!(error.to_string(), "设置版本 3 高于本应用支持的版本");
     assert_eq!(
         fs::read_to_string(dir.path().join("settings.json")).unwrap(),
         original
@@ -447,7 +457,7 @@ fn newer_module_version_is_read_only_and_kept_in_the_file() {
 
     let view = prefs.module_view("listing").unwrap();
     assert_eq!(view.value, json!({ "pageSize": 50 }));
-    assert!(view.problem.unwrap().contains("更高版本"));
+    assert!(view.problem.unwrap().to_string().contains("更高版本"));
     assert!(
         prefs
             .set_module_value("listing", json!({ "pageSize": 20 }))
@@ -489,13 +499,14 @@ fn damaged_file_is_backed_up_and_defaults_are_reported() {
         assert_eq!(fs::read_to_string(&backups[0]).unwrap(), original);
         assert!(!dir.path().join("settings.json").exists());
         let name = backups[0].file_name().unwrap().to_str().unwrap();
-        assert!(prefs.problem.as_ref().unwrap().contains(name));
+        assert!(prefs.problem.as_ref().unwrap().to_string().contains(name));
         assert!(
             prefs
                 .module_view("listing")
                 .unwrap()
                 .problem
                 .unwrap()
+                .to_string()
                 .contains(name)
         );
 

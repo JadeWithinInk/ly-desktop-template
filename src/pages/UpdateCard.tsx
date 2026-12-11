@@ -153,14 +153,16 @@ export function UpdateCard() {
   const [starting, setStarting] = useState(false);
   const [confirmVersion, setConfirmVersion] = useState<string>();
   const [error, setError] = useState("");
-  const { t } = useI18n();
+  const { t, text } = useI18n();
   const { guard } = useUnsaved();
   const busy =
     starting ||
     progress?.phase === "downloading" ||
     progress?.phase === "installing";
   const failure =
-    progress?.phase === "failed" ? progress : { version: "", error: "" };
+    progress?.phase === "failed"
+      ? { version: progress.version, error: text(progress.error) }
+      : { version: "", error: "" };
   const rollback = update.value?.rollback === true;
   const check = async () => {
     setChecking(true);

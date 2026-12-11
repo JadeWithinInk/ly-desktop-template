@@ -12,9 +12,12 @@ test("启动阶段出错 → 原因写入日志，只弹出“无法启动应用
   await expect
     .poll(() => output.join(""), { timeout: 30_000 })
     .toContain("无法启动应用：设置版本 99 高于本应用支持的版本");
+  // 设置无法读取时界面语言跟随 Windows 显示语言
   await expect
     .poll(() => visibleWindowTitles(child.pid!), { timeout: 15_000 })
-    .toEqual(["无法启动应用"]);
+    .toEqual([
+      expect.stringMatching(/^(无法启动应用|Unable to start the app)$/),
+    ]);
   expect(ws.logs()).toMatch(
     /ERROR .*panic:.*设置版本 99 高于本应用支持的版本/s,
   );

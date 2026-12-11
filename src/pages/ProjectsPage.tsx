@@ -51,24 +51,24 @@ const problemLabels = {
   damaged: "projects.damaged",
 } as const;
 
-const moduleText = (t: I18n["t"], problem: ModuleProblem) =>
+const moduleText = ({ t, text }: I18n, problem: ModuleProblem) =>
   problem.kind === "newer"
     ? t("projects.moduleNewer", problem)
     : t(
         problem.kind === "failed"
           ? "projects.moduleFailed"
           : "projects.moduleDamaged",
-        problem,
+        { module: problem.module, reason: text(problem.reason) },
       );
 
-const unavailableText = (t: I18n["t"], project: UnavailableProject) =>
+const unavailableText = ({ t, text }: I18n, project: UnavailableProject) =>
   project.kind === "newer"
     ? t("projects.projectNewer", project)
     : t(
         project.kind === "failed"
           ? "projects.projectFailed"
           : "projects.projectDamaged",
-        project,
+        { reason: text(project.reason) },
       );
 
 function UnavailableProjects({
@@ -80,7 +80,8 @@ function UnavailableProjects({
   busy: boolean;
   remove: (project: Project) => void;
 }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   return (
     <Card
       title={t("projects.unavailableTitle")}
@@ -107,7 +108,7 @@ function UnavailableProjects({
             }
             description={
               <>
-                {unavailableText(t, project)}
+                {unavailableText(i18n, project)}
                 <br />
                 <Text variant="data" muted>
                   {project.id}
@@ -281,7 +282,8 @@ export function ProjectsPage() {
   const [exporting, setExporting] = useState(false);
   const [order, setOrder] = useState<Order>("name");
   const { show } = useSnackbar();
-  const { t, date } = useI18n();
+  const i18n = useI18n();
+  const { t, date } = i18n;
   const busy = projectBusy || exporting;
   const perform = async (operation: () => Promise<unknown>) => {
     setError("");
@@ -413,7 +415,9 @@ export function ProjectsPage() {
                       {problems.map((problem) => (
                         <Fragment key={problem.module}>
                           <br />
-                          <Text variant="label">{moduleText(t, problem)}</Text>
+                          <Text variant="label">
+                            {moduleText(i18n, problem)}
+                          </Text>
                         </Fragment>
                       ))}
                     </>

@@ -11,6 +11,8 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+use crate::i18n::{Text, text};
+
 use fingerprint::Fingerprint;
 use storage::Store;
 
@@ -23,16 +25,17 @@ pub struct Config {
 }
 
 impl Config {
-    fn keys(&self) -> Result<TrustedKeys, String> {
+    fn keys(&self) -> Result<TrustedKeys, Text> {
         if uuid::Uuid::parse_str(&self.product_id)
             .map(|id| id.to_string())
             .ok()
             .as_deref()
             != Some(&self.product_id)
         {
-            return Err("应用授权标识未配置".into());
+            return Err(text!("licensing.productIdMissing"));
         }
-        let url = reqwest::Url::parse(&self.server_url).map_err(|_| "授权服务地址未配置")?;
+        let url = reqwest::Url::parse(&self.server_url)
+            .map_err(|_| text!("licensing.serverUrlMissing"))?;
         let local = cfg!(debug_assertions)
             && url.scheme() == "http"
             && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
@@ -42,16 +45,20 @@ impl Config {
             || url.query().is_some()
             || url.fragment().is_some()
         {
-            return Err("授权服务须使用不含凭据的 HTTPS 地址".into());
+            return Err(text!("licensing.serverUrlInsecure"));
         }
         if self.trusted_keys.is_empty() {
-            return Err("授权公钥未配置".into());
+            return Err(text!("licensing.keysMissing"));
         }
         self.trusted_keys
             .iter()
             .map(|(id, value)| {
-                let bytes = STANDARD.decode(value).map_err(|_| "授权公钥编码无效")?;
-                let key = bytes.try_into().map_err(|_| "授权公钥长度无效")?;
+                let bytes = STANDARD
+                    .decode(value)
+                    .map_err(|_| text!("licensing.keyEncodingInvalid"))?;
+                let key = bytes
+                    .try_into()
+                    .map_err(|_| text!("licensing.keyLengthInvalid"))?;
                 Ok((id.clone(), key))
             })
             .collect()
@@ -85,15 +92,14 @@ struct SavedState {
 #[serde(rename_all = "camelCase")]
 pub struct LicenseStatus {
     pub state: String,
-
-    pub message: String,
+    pub message: Text,
     pub expires_at: Option<String>,
     pub warning_at: Option<String>,
     pub license_id: Option<String>,
     pub configured: bool,
 }
 impl LicenseStatus {
-    fn new(state: &str, message: String, configured: bool) -> Self {
+    fn new(state: &str, message: Text, configured: bool) -> Self {
         Self {
             state: state.into(),
             message,
@@ -114,18 +120,18 @@ pub struct LicenseManager {
     anchor: Anchor,
     base_time: i64,
     base_instant: Instant,
-    recovery: Option<String>,
+    recovery: Option<Text>,
     #[cfg(test)]
     test_clock: Option<std::sync::Arc<std::sync::atomic::AtomicI64>>,
 }
 
 impl LicenseManager {
-    pub fn open(config: Config, root: std::path::PathBuf) -> Result<Self, String> {
+    pub fn open(config: Config, root: std::path::PathBuf) -> Result<Self, Text> {
         let keys = config.keys()?;
         let now = utc_now();
         let store = Store::open_or_initialize(root, |store| {
             let mut seed = [0; 32];
-            getrandom::fill(&mut seed).map_err(|_| "系统随机数不可用")?;
+            getrandom::fill(&mut seed).map_err(|_| text!("licensing.randomUnavailable"))?;
             let identity = Identity {
                 product_id: config.product_id.clone(),
                 seed,
@@ -141,7 +147,7 @@ impl LicenseManager {
         })?;
         let identity: Identity = store.read("identity.bin")?;
         if identity.product_id != config.product_id {
-            return Err("应用标识与已保存的设备身份不一致".into());
+            return Err(text!("licensing.productMismatch"));
         }
         let anchor: Anchor = store.read("anchor.bin")?;
         let (saved, recovery) = match store.read("state.bin") {
@@ -169,7 +175,7 @@ impl LicenseManager {
         config: Config,
         root: std::path::PathBuf,
         clock: std::sync::Arc<std::sync::atomic::AtomicI64>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Text> {
         let mut manager = Self::open(config, root)?;
         manager.test_clock = Some(clock);
         Ok(manager)
@@ -190,18 +196,18 @@ impl LicenseManager {
         utc_now()
     }
 
-    fn clock(&self, wall: i64) -> Result<i64, String> {
+    fn clock(&self, wall: i64) -> Result<i64, Text> {
         let floor = self
             .base_time
             .saturating_add(self.base_instant.elapsed().as_secs() as i64)
             .max(self.anchor.max_time);
         if wall.saturating_add(300) < floor {
-            return Err("系统时钟回拨，请校正系统时间并重新检查授权".into());
+            return Err(text!("licensing.clockRollback"));
         }
         Ok(wall.max(floor))
     }
 
-    fn persist_anchor(&mut self, next: Anchor) -> Result<(), String> {
+    fn persist_anchor(&mut self, next: Anchor) -> Result<(), Text> {
         self.store.write("anchor.bin", &next)?;
         if next.max_time
             > self
@@ -224,30 +230,30 @@ impl LicenseManager {
         }
     }
 
-    fn check_storage_identity(&self) -> Result<(), String> {
+    fn check_storage_identity(&self) -> Result<(), Text> {
         let identity: Identity = self.store.read("identity.bin")?;
         if identity.product_id != self.identity.product_id
             || identity.seed != self.identity.seed
             || identity.fingerprint.hash != self.identity.fingerprint.hash
             || identity.fingerprint.with_firmware != self.identity.fingerprint.with_firmware
         {
-            return Err("受保护的设备身份被替换".into());
+            return Err(text!("licensing.identityReplaced"));
         }
         let anchor: Anchor = self.store.read("anchor.bin")?;
         if serde_json::to_vec(&anchor).ok() != serde_json::to_vec(&self.anchor).ok() {
-            return Err("受保护的授权时间或版本记录被替换".into());
+            return Err(text!("licensing.anchorReplaced"));
         }
         Ok(())
     }
-    fn check_storage_certificate(&self) -> Result<(), String> {
+    fn check_storage_certificate(&self) -> Result<(), Text> {
         let saved: SavedState = self.store.read("state.bin")?;
         if serde_json::to_vec(&saved).ok() != serde_json::to_vec(&self.saved).ok() {
-            return Err("授权证书文件发生外部变化，请重启后核验".into());
+            return Err(text!("licensing.certificateChanged"));
         }
         Ok(())
     }
 
-    fn check_highwater(&self, state: &grantmint_offline::VerificationState) -> Result<(), String> {
+    fn check_highwater(&self, state: &grantmint_offline::VerificationState) -> Result<(), Text> {
         if let Some(high) = self.anchor.accepted.as_ref()
             && (state.license_id != high.license_id
                 || state.product_id != high.product_id
@@ -256,18 +262,18 @@ impl LicenseManager {
                 || state.binding_version != high.binding_version
                 || (state.revision == high.revision && state.serial != high.serial))
         {
-            return Err("授权状态低于已接受版本，拒绝旧证书回滚".into());
+            return Err(text!("licensing.rollbackRejected"));
         }
         Ok(())
     }
 
-    fn check_fingerprint(&self) -> Result<(), String> {
+    fn check_fingerprint(&self) -> Result<(), Text> {
         let current = Fingerprint::collect(
             &self.config.product_id,
             Some(self.identity.fingerprint.with_firmware),
         )?;
         if current.hash != self.identity.fingerprint.hash {
-            return Err("设备指纹与激活设备不一致".into());
+            return Err(text!("licensing.fingerprintMismatch"));
         }
         Ok(())
     }
@@ -277,11 +283,7 @@ impl LicenseManager {
     }
 
     fn status_at(&mut self, wall: i64) -> LicenseStatus {
-        let mut result = LicenseStatus::new(
-            "unactivated",
-            "尚未激活，请输入授权编号和激活秘密".into(),
-            true,
-        );
+        let mut result = LicenseStatus::new("unactivated", text!("licensing.unactivated"), true);
         if let Err(error) = self.check_storage_identity() {
             result.state = "invalid".into();
             result.message = error;
@@ -291,10 +293,14 @@ impl LicenseManager {
             self.recovery = Some(error);
         }
         if self.saved.bundle.is_none() && self.anchor.accepted.is_some() {
-            self.recovery = Some("已激活的本机缺少已接受的离线证书".into());
+            self.recovery = Some(text!("licensing.certificateMissing"));
         }
         if let Some(error) = self.recovery.as_ref() {
-            return LicenseStatus::new("recovery", format!("{error}；请联系管理员恢复授权"), true);
+            return LicenseStatus::new(
+                "recovery",
+                text!("licensing.recovery", reason = error.clone()),
+                true,
+            );
         }
         let now = match self.clock(wall) {
             Ok(now) => now,
@@ -321,7 +327,7 @@ impl LicenseManager {
                         now,
                         0,
                     )
-                    .map_err(|error| format!("授权验证失败：{error}"))
+                    .map_err(|error| text!("licensing.verifyFailed", error = error.to_string()))
                 }) {
                 Ok(verified) => {
                     let crossed_expiry =
@@ -351,15 +357,10 @@ impl LicenseManager {
                     }
                     .into();
                     result.message = match verified.status {
-                        grantmint_offline::Status::Valid => "授权有效，可离线使用",
-                        grantmint_offline::Status::Expiring => {
-                            "授权将在七天内到期，请续约并联网更新授权"
-                        }
-                        grantmint_offline::Status::Expired => {
-                            "授权已到期，请联系管理员续期并更新授权"
-                        }
-                    }
-                    .into();
+                        grantmint_offline::Status::Valid => text!("licensing.valid"),
+                        grantmint_offline::Status::Expiring => text!("licensing.expiring"),
+                        grantmint_offline::Status::Expired => text!("licensing.expired"),
+                    };
                 }
                 Err(error) => {
                     result.state = "invalid".into();
@@ -378,23 +379,27 @@ fn utc_now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-static MANAGER: OnceLock<Mutex<Result<LicenseManager, String>>> = OnceLock::new();
+static MANAGER: OnceLock<Mutex<Result<LicenseManager, Text>>> = OnceLock::new();
 const PRODUCT_CONFIG: &str = include_str!("../../licensing.json");
 
 pub fn initialize(root: std::path::PathBuf) {
     MANAGER.get_or_init(|| {
         let result = serde_json::from_str::<Config>(PRODUCT_CONFIG)
-            .map_err(|_| "授权配置格式无效".to_string())
+            .map_err(|_| text!("licensing.configInvalid"))
             .and_then(|config| LicenseManager::open(config, root.join("licensing")));
         Mutex::new(result)
     });
 }
 
 fn with_manager<T>(
-    operation: impl FnOnce(&mut LicenseManager) -> Result<T, String>,
-) -> Result<T, String> {
-    let manager = MANAGER.get().ok_or("授权服务未初始化")?;
-    let mut guard = manager.lock().map_err(|_| "授权状态锁损坏")?;
+    operation: impl FnOnce(&mut LicenseManager) -> Result<T, Text>,
+) -> Result<T, Text> {
+    let manager = MANAGER
+        .get()
+        .ok_or_else(|| text!("licensing.notInitialized"))?;
+    let mut guard = manager
+        .lock()
+        .map_err(|_| text!("licensing.lockPoisoned"))?;
     operation(guard.as_mut().map_err(|error| error.clone())?)
 }
 pub fn current_status() -> LicenseStatus {
@@ -416,10 +421,10 @@ pub fn current_status() -> LicenseStatus {
     }
 }
 #[tauri::command]
-pub async fn license_status() -> Result<LicenseStatus, String> {
+pub async fn license_status() -> Result<LicenseStatus, Text> {
     tauri::async_runtime::spawn_blocking(current_status)
         .await
-        .map_err(|_| "授权状态任务失败".to_string())
+        .map_err(|_| text!("licensing.statusTaskFailed"))
 }
 mod network;
 #[cfg(test)]
@@ -428,10 +433,10 @@ mod tests;
 pub async fn license_activate(
     license_id: String,
     activation_secret: String,
-) -> Result<LicenseStatus, String> {
+) -> Result<LicenseStatus, Text> {
     network::license_activate(license_id, activation_secret).await
 }
 #[tauri::command]
-pub async fn license_sync() -> Result<LicenseStatus, String> {
+pub async fn license_sync() -> Result<LicenseStatus, Text> {
     network::license_sync().await
 }

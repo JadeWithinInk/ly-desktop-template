@@ -1,0 +1,121 @@
+import { plural, type Translation } from "../core";
+import type { app as source } from "../zh-CN/app.messages";
+
+export const app = {
+  common: {
+    retry: "Retry",
+    empty: "—",
+    desktopOnly: "Desktop app only",
+    notLoaded: "Not loaded",
+    goToProjects: "Go to Projects",
+    listSeparator: ", ",
+    sentenceSeparator: "; ",
+    megabytes: "{value} MB",
+  },
+  shell: {
+    openingWorkspace: "Opening workspace…",
+    browserPreview:
+      "Browser preview · Project files, the local license, and system services require the desktop app.",
+    settings: "Settings",
+    viewLicense: "View license",
+    licenseUnreadable: "Unable to read license status: {error}",
+    viewUpdate: "View update",
+    pageError: "Something went wrong on this page",
+    loadingPage: "Loading page…",
+    pageLoadFailed: "The page failed to load",
+    pageLoadFailedHint:
+      "The page files couldn’t be loaded. Try again, and restart the app if it keeps failing.",
+    projectBusy: "Wait for the current project operation to finish.",
+  },
+  unsaved: {
+    indicator: "Unsaved",
+    indicatorHint: "Unsaved changes: {items}",
+    title: {
+      close: "Save changes before closing?",
+      switchProject: "Save changes before switching projects?",
+      deleteProject: "Save changes before deleting the project?",
+      update: "Save changes before installing the update?",
+      leavePage: "Save changes before leaving this page?",
+    },
+    body: "These items have unsaved changes: {items}. If you don’t save, the changes will be lost.",
+    saveElsewhere:
+      "Some items can’t be saved here. Cancel and go back to the page where they were edited to save them.",
+    save: "Save",
+    saving: "Saving…",
+    discard: "Don’t save",
+    cancel: "Cancel",
+    saveFailed: "Save failed: {error}",
+  },
+  recovery: {
+    crashed: "The interface restarted unexpectedly and has been restored.",
+    crashedLost:
+      "The interface restarted unexpectedly and has been restored. Unsaved changes made before the restart were lost.",
+    unresponsive: "The interface stopped responding and was reloaded.",
+    unresponsiveLost:
+      "The interface stopped responding and was reloaded. Unsaved changes made before the reload were lost.",
+  },
+  shortcuts: {
+    ctrl: "Ctrl",
+    alt: "Alt",
+    shift: "Shift",
+    meta: "Win",
+    separator: "+",
+    hint: "{action} ({keys})",
+  },
+  history: {
+    undo: "Undo",
+    redo: "Redo",
+  },
+  window: {
+    minimize: "Minimize",
+    maximize: "Maximize",
+    restore: "Restore",
+    close: "Close window",
+  },
+  nav: {
+    label: "App navigation",
+    expand: "Expand sidebar",
+    collapse: "Collapse sidebar",
+    workspace: "Workspace",
+    app: "App",
+    projects: "Projects",
+    settings: "Settings",
+    license: "License",
+    about: "About",
+    currentProject: "Current project",
+    noProject: "No project selected",
+    recent: "Recent",
+    others: "Other projects",
+  },
+  imports: {
+    one: "Imported project “{name}”",
+    many: plural({
+      one: "Imported {count} project: {names}",
+      other: "Imported {count} projects: {names}",
+    }),
+    failed: "Unable to import {file}: {error}",
+    view: "View projects",
+  },
+  tasks: {
+    title: "Background tasks",
+    running: plural({
+      one: "{count} task running",
+      other: "{count} tasks running",
+    }),
+    clear: "Clear finished",
+    succeeded: "Completed",
+    failed: "Failed",
+    cancelled: "Cancelled",
+    cancel: "Cancel",
+    cancelling: "Cancelling…",
+    cancelTask: "Cancel {title}",
+    progress: "{title} progress",
+    project: "Project: {project}",
+    noProject: "Not in a project",
+    removedProject: "{name} (deleted)",
+    removedUnnamed: "Deleted project",
+    doneNotice: "{title}: {message}",
+    failedNotice: "{title} failed: {reason}",
+    unknownReason: "Unknown reason",
+  },
+} as const satisfies Translation<typeof source>;

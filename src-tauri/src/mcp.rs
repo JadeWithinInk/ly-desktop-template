@@ -1,3 +1,4 @@
+use crate::i18n::{Text, text};
 use crate::projects::{ProjectIdentity, Projects};
 use crate::settings::Preferences;
 use crate::tasks::Tasks;
@@ -132,7 +133,7 @@ impl Mcp {
         }
     }
 
-    pub async fn restore(&self, prefs: &Preferences) -> Result<(), String> {
+    pub async fn restore(&self, prefs: &Preferences) -> Result<(), Text> {
         let saved = prefs.get();
         if saved.mcp_enabled {
             self.configure(prefs, true, saved.mcp_port, false).await?;
@@ -146,9 +147,9 @@ impl Mcp {
         enabled: bool,
         port: u16,
         persist: bool,
-    ) -> Result<Status, String> {
+    ) -> Result<Status, Text> {
         if port == 0 {
-            return Err("MCP 端口范围为 1–65535".into());
+            return Err(text!("mcp.portRange", min = 1, max = 65535));
         }
         let mut server = self.server.lock().await;
         let live_port = Self::live_port(server.as_ref());
@@ -157,7 +158,7 @@ impl Mcp {
             Some(
                 TcpListener::bind((Ipv4Addr::LOCALHOST, port))
                     .await
-                    .map_err(|e| format!("无法监听本机端口 {port}：{e}"))?,
+                    .map_err(|e| text!("mcp.listenFailed", port = port, error = e))?,
             )
         } else {
             None
@@ -200,7 +201,7 @@ impl Mcp {
 pub async fn mcp_status(
     state: tauri::State<'_, Mcp>,
     prefs: tauri::State<'_, Preferences>,
-) -> Result<Status, String> {
+) -> Result<Status, Text> {
     Ok(state.status(prefs.get().mcp_port).await)
 }
 
@@ -210,7 +211,7 @@ pub async fn mcp_configure(
     prefs: tauri::State<'_, Preferences>,
     enabled: bool,
     port: u16,
-) -> Result<Status, String> {
+) -> Result<Status, Text> {
     state.configure(&prefs, enabled, port, true).await
 }
 
@@ -250,9 +251,9 @@ mod tests {
             self.tasks()
                 .start(task, |task| async move {
                     task.progress(Some(0.5), "halfway");
-                    Ok(task.project()?.name().to_owned())
+                    Ok(task.project()?.name().into())
                 })
-                .map_or_else(|error| error, |id| id.to_string())
+                .map_or_else(|error| error.to_string(), |id| id.to_string())
         }
     }
 

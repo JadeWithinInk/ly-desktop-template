@@ -13,8 +13,9 @@ import {
 import { Monitor, Moon, Sun } from "lucide-react";
 import { Failure, PageHeading, ProjectLink } from "../app/common";
 import { useApp } from "../app/state";
-import { call, desktop, errorText, type Mcp, type Theme } from "../desktop";
-import { useI18n } from "../i18n";
+import { call, desktop, errorText, type Mcp } from "../desktop";
+import { useI18n, type Language } from "../i18n";
+import { languageNames } from "../i18n/languages.messages";
 import { projectSettingsForms, settingsCards } from "../product/settings";
 
 const themes = [
@@ -24,10 +25,16 @@ const themes = [
 ] as const;
 
 export function SettingsPage() {
-  const { theme, setTheme, settings } = useApp();
+  const { theme, setTheme, language, setLanguage, settings } = useApp();
   const [themeError, setThemeError] = useState("");
   const [savingTheme, setSavingTheme] = useState(false);
-  const { t } = useI18n();
+  const { t, text, locales } = useI18n();
+  const languageOptions: { value: Language; label: string }[] = [
+    { value: "system", label: t("settings.system") },
+    ...Object.entries(languageNames)
+      .filter(([value]) => locales.includes(value))
+      .map(([value, label]) => ({ value: value as Language, label })),
+  ];
   const themeOptions = themes.map(({ value, label, icon: Icon }) => ({
     value,
     label: (
@@ -37,11 +44,11 @@ export function SettingsPage() {
       </>
     ),
   }));
-  async function choose(mode: Theme) {
+  async function save(change: () => Promise<void>) {
     setSavingTheme(true);
     setThemeError("");
     try {
-      await setTheme(mode);
+      await change();
     } catch (e) {
       setThemeError(errorText(e));
     } finally {
@@ -62,11 +69,28 @@ export function SettingsPage() {
               const option = themeOptions.find(
                 (option) => option.value === value,
               );
-              if (option) void choose(option.value);
+              if (option) void save(() => setTheme(option.value));
             }}
           />
+          {languageOptions.length > 2 && (
+            <SegmentedControl
+              label={t("settings.language")}
+              value={language}
+              options={languageOptions}
+              disabled={savingTheme}
+              onValueChange={(value) => {
+                const option = languageOptions.find(
+                  (option) => option.value === value,
+                );
+                if (option) void save(() => setLanguage(option.value));
+              }}
+            />
+          )}
+          {languageOptions.length > 2 && (
+            <Text as="p">{t("settings.languageHint")}</Text>
+          )}
           {settings.value?.problem && (
-            <Alert tone="warn">{settings.value.problem}</Alert>
+            <Alert tone="warn">{text(settings.value.problem)}</Alert>
           )}
           <Failure
             text={themeError || settings.error}

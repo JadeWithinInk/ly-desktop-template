@@ -78,7 +78,13 @@ fn expiry_and_clock_rollback_after_restart_preserve_authorization_state() {
     let mut manager = open_clock(cfg.clone(), dir.path().to_owned());
     let bundle = signed_bundle(&key, &manager, now, now + 8 * 86400, 1);
     install(&mut manager, bundle);
-    assert_eq!(status_at(&mut manager, now + 86400 - 1).state, "valid");
+    let valid = status_at(&mut manager, now + 86400 - 1);
+    assert_eq!(valid.state, "valid");
+    assert_eq!(valid.message.to_string(), "授权有效，可离线使用");
+    assert_eq!(
+        valid.message.render("en-US"),
+        "The license is valid and works offline"
+    );
     assert_eq!(status_at(&mut manager, now + 86400).state, "expiring");
     assert_eq!(
         status_at(&mut manager, now + 8 * 86400 - 1).state,
@@ -87,7 +93,12 @@ fn expiry_and_clock_rollback_after_restart_preserve_authorization_state() {
     assert_eq!(status_at(&mut manager, now + 8 * 86400).state, "expired");
     drop(manager);
     let mut manager = open_clock(cfg, dir.path().to_owned());
-    assert_eq!(status_at(&mut manager, now).state, "invalid");
+    let rolled_back = status_at(&mut manager, now);
+    assert_eq!(rolled_back.state, "invalid");
+    assert_eq!(
+        rolled_back.message.to_string(),
+        "系统时钟回拨，请校正系统时间并重新检查授权"
+    );
     assert_eq!(status_at(&mut manager, now + 8 * 86400).state, "expired");
 }
 
