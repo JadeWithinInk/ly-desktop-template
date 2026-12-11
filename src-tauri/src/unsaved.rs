@@ -63,6 +63,15 @@ impl Guard {
         proceed
     }
 
+    fn forget(&mut self) -> bool {
+        let dirty = self.dirty;
+        self.dirty = false;
+        self.pending = None;
+        self.acked = false;
+        self.allow = false;
+        dirty
+    }
+
     fn expire(&mut self, id: u64) -> bool {
         if self.pending != Some(id) || self.acked {
             return false;
@@ -113,6 +122,16 @@ impl Unsaved {
         let changed = guard.dirty != dirty;
         guard.dirty = dirty;
         changed
+    }
+
+    /// 界面进程崩溃或被重新加载时调用：之前的页面已不存在，它登记的未保存状态与关闭确认一并作废。
+    /// 返回崩溃前是否有未保存的修改。
+    pub fn forget<R: Runtime>(&self, window: &WebviewWindow<R>) -> bool {
+        let dirty = self.guard().forget();
+        if dirty {
+            self.retitle(window, false);
+        }
+        dirty
     }
 
     pub fn attach<R: Runtime>(&self, window: &WebviewWindow<R>) {
@@ -280,6 +299,20 @@ mod tests {
         assert_eq!(guard.request(), Decision::Allow);
         assert!(!guard.ack(id), "超时后迟到的应答不再生效");
         assert!(!guard.resolve(id, true));
+    }
+
+    #[test]
+    fn a_crashed_interface_no_longer_holds_the_window() {
+        let mut guard = dirty();
+        let Decision::Ask(id) = guard.request() else {
+            panic!("应询问界面");
+        };
+        assert!(guard.ack(id));
+        assert_eq!(guard.request(), Decision::Remind(id));
+        assert!(guard.forget());
+        assert_eq!(guard.request(), Decision::Allow);
+        assert!(!guard.resolve(id, true), "崩溃前页面的应答不再生效");
+        assert!(!guard.forget());
     }
 
     #[test]

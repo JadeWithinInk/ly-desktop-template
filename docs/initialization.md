@@ -14,4 +14,6 @@ node scripts/init-product.mjs --name "质量检查" --package qa-inspector --ide
 
 已投用产品应保留其应用标识。更换标识后应用会从新的数据目录启动；业务项目可通过导出与导入迁移。项目包扩展名同样应保持不变，否则用户手中的旧项目包不再关联到应用，导入对话框也不再列出它们。授权产品 UUID、在线更新源及公钥由产品维护者分别配置，见[授权接入](licensing.md)、[在线更新](updating.md)与[发版](releasing.md)。初始化脚本不改动 `updater.json`，更新源地址取决于产品仓库，在首次发版前配置。
 
-派生后模板仍会修复缺陷、增加能力。按[跟进模板更新](template-sync.md)用 `pnpm sync-template` 合并，日常开发尽量不改其中列出的框架区文件，以减少同步冲突。
+初始化后在产品区开发：产品模块、页面、设置、命令和文案都在 `src-tauri/src/product/` 与 `src/product/` 中登记，入口是 [product/mod.rs](../src-tauri/src/product/mod.rs) 与 [pages.tsx](../src/product/pages.tsx)，见[产品入口](product.md)。不需要的示例模块在这两个目录内删除。
+
+派生后模板仍会修复缺陷、增加能力。按[跟进模板更新](template-sync.md)用 `pnpm sync-template` 合并，日常开发不改其中列出的框架区文件，以减少同步冲突。

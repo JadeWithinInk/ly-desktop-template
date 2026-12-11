@@ -286,6 +286,58 @@ describe("模板同步", { timeout: 120_000 }, () => {
     });
   });
 
+  it("产品改过的产品区文件保留产品版本，未改动的接受模板更新", () => {
+    createTemplate();
+    const entry = "src-tauri/src/product/mod.rs";
+    const commands = "src/product/commands.ts";
+    write(template, entry, "mod example;\n\npub fn setup() {}\n");
+    write(template, commands, "export type ProductCommands = { a: 1 };\n");
+    write(template, "src/product/example.ts", "export const a = 1;\n");
+    write(template, "src/product/untouched.ts", "export const b = 1;\n");
+    commit(template, "模板产品区");
+    deriveProduct();
+    edit(product, entry, (t) => t + "pub fn mine() {}\n");
+    edit(product, commands, () => "export type ProductCommands = { p: 1 };\n");
+    rmSync(path.join(product, "src/product/example.ts"));
+    commit(product, "产品改写产品区");
+    edit(template, entry, (t) =>
+      t.replace("mod example;", "mod example;\nmod extra;"),
+    );
+    edit(template, commands, () => "export type ProductCommands = { t: 1 };\n");
+    edit(template, "src/product/example.ts", () => "export const a = 2;\n");
+    edit(template, "src/product/untouched.ts", () => "export const b = 2;\n");
+    write(template, "src/product/added.ts", "export const c = 1;\n");
+    commit(template, "模板改动产品区");
+
+    const preview = sync("--dry-run");
+    expect(preview.stdout).toMatch(
+      /src-tauri\/src\/product\/mod\.rs\s+—— 产品区，保留产品版本/,
+    );
+    expect(preview.stdout).toMatch(
+      /src\/product\/example\.ts\s+—— 产品已删除，保留删除/,
+    );
+
+    const result = sync();
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(
+      /产品改过的产品区文件，保留产品版本：\n(\s+\S+\n){2}/,
+    );
+    expect(result.stdout).toMatch(
+      /模板新增的产品区文件，按需保留或删除：\n\s+src\/product\/added\.ts/,
+    );
+    expect(git(product, "status", "--porcelain")).toBe("");
+    expect(read(product, entry)).toBe(
+      "mod example;\n\npub fn setup() {}\npub fn mine() {}\n",
+    );
+    expect(read(product, commands)).toContain("{ p: 1 }");
+    expect(existsSync(path.join(product, "src/product/example.ts"))).toBe(
+      false,
+    );
+    expect(read(product, "src/product/untouched.ts")).toContain("b = 2");
+    expect(read(product, "src/product/added.ts")).toContain("c = 1");
+  });
+
   it("锁文件与普通冲突留待人工处理，不提交合并", () => {
     createTemplate();
     deriveProduct();

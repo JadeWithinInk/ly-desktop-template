@@ -1,0 +1,38 @@
+name: Dependency audit
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  npm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm install --global pnpm@12.28.0
+      - run: pnpm check:deps
+      - name: npm 依赖审计
+        if: ${{ !cancelled() }}
+        run: pnpm audit:npm
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3
+      - run: rustup show active-toolchain
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: audit-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: audit-cargo-
+      - name: Rust 依赖审计
+        run: cargo deny --manifest-path src-tauri/Cargo.toml --locked check

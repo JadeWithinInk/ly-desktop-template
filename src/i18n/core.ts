@@ -17,6 +17,14 @@ export const plural = <const F extends PluralForms>(forms: F): Plural<F> => ({
 export const defineMessages = <const T extends MessageTree>(messages: T) =>
   messages;
 
+export const combineMessages = <
+  F extends MessageTree,
+  P extends MessageTree & { [K in keyof F & keyof P]: never },
+>(
+  framework: F,
+  product: P,
+) => ({ ...framework, ...product }) as F & P;
+
 export type MessageKey<T, P extends string = ""> = {
   [K in keyof T & string]: T[K] extends Message
     ? `${P}${K}`

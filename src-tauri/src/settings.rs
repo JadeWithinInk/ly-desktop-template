@@ -42,6 +42,14 @@ pub enum Theme {
     Dark,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -49,6 +57,7 @@ pub struct Settings {
     pub mcp_enabled: bool,
     pub mcp_port: u16,
     pub diagnostics_auto_send: bool,
+    pub update_channel: UpdateChannel,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -57,6 +66,7 @@ impl Default for Settings {
             mcp_enabled: false,
             mcp_port: 8765,
             diagnostics_auto_send: false,
+            update_channel: UpdateChannel::Stable,
         }
     }
 }
@@ -536,6 +546,13 @@ pub fn get_settings(state: tauri::State<Preferences>) -> SettingsView {
 #[tauri::command]
 pub fn set_theme(theme: Theme, state: tauri::State<Preferences>) -> Result<SettingsView, String> {
     Ok(state.view(state.update(|s| s.theme = theme)?))
+}
+#[tauri::command]
+pub fn set_update_channel(
+    channel: UpdateChannel,
+    state: tauri::State<Preferences>,
+) -> Result<SettingsView, String> {
+    Ok(state.view(state.update(|s| s.update_channel = channel)?))
 }
 #[tauri::command]
 pub fn module_settings_get(

@@ -74,5 +74,18 @@ export const about = defineMessages({
     confirm: "下载并安装",
     confirmBody:
       "应用将下载 {version} 更新包并校验签名，下载期间可以继续使用。校验通过后应用会自动关闭并运行安装程序，安装完成后重新打开，请先保存正在编辑的内容。",
+    channel: "更新通道",
+    channelStable: "正式版",
+    channelBeta: "测试版",
+    channelStableHint:
+      "只接收正式版。从测试版切回时不会降级：当前版本高于最新正式版时，等正式版超过当前版本后再更新。",
+    channelBetaHint:
+      "提前接收测试版，新功能可能不够稳定。正式版发布后测试通道同样会收到。",
+    channelFallback: "此应用未提供测试通道，按正式版检查更新。",
+    rollbackAvailable: "当前版本已被发布方撤回，建议回退到 {version}",
+    rollback: "回退到此版本",
+    rollbackTitle: "回退到 {version}？",
+    rollbackBody:
+      "发布方已撤回当前版本。应用将下载 {version} 并校验签名，校验通过后自动关闭并运行安装程序，安装完成后重新打开，请先保存正在编辑的内容。若回退后设置或项目无法打开，请联系技术支持，用升级时自动生成的备份恢复。",
   },
 });

@@ -4,7 +4,7 @@
 
 ## 本地启动
 
-准备 Windows x64、MSVC C++ 生成工具、Windows SDK、WebView2 Runtime、Node.js 26.15.0、pnpm 12.28.0 和 rustup。Rust 版本由仓库工具链文件指定。在仓库根目录运行：
+准备 Windows x64、MSVC C++ 生成工具、Windows SDK、WebView2 Runtime、Node.js、pnpm 和 rustup，版本分别见 `.node-version`、`package.json` 的 `packageManager` 和 `rust-toolchain.toml`（rustup 按后者自动安装）。在仓库根目录运行：
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -24,6 +24,7 @@ pnpm lint
 pnpm format:check
 pnpm check:commands
 pnpm check:i18n
+pnpm check:deps
 pnpm test
 pnpm build
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
@@ -33,26 +34,34 @@ pnpm smoke
 pnpm package
 ```
 
+依赖安全审计在 CI 中与主 job 并行运行，本机运行方式见[依赖与版本](docs/dependencies.md#安全审计)：
+
+```powershell
+pnpm audit:npm
+pnpm audit:rust
+```
+
 Windows 安装包输出到 `src-tauri/target/release/bundle/nsis/`。构建 Rust 测试的内嵌前端资源前，先运行 `pnpm build`。
 
 `pnpm smoke` 构建调试版并在真实窗口中运行冒烟测试，数据目录经 `LY_DESKTOP_DATA_DIR` 指向临时目录，不碰本机已有的数据。各层测试的范围、冒烟测试的运行方式与扩展方法见[测试](docs/testing.md)。
 
 ## 派生新产品
 
-- [初始化名称、应用标识与图标](docs/initialization.md)。初始化后在 [modules.tsx](src/app/modules.tsx) 注册产品页面。
-- [跟进模板更新](docs/template-sync.md)。`pnpm sync-template` 在独立分支上合并模板新版本，首次接入自动识别派生基点，产品身份文件自动回正、已删除的示例保持删除；文中划分了框架区与产品区，减少同步冲突。
+- [初始化名称、应用标识与图标](docs/initialization.md)。
+- [产品入口](docs/product.md)。产品代码与全部注册集中在 `src-tauri/src/product/` 与 `src/product/`：Rust 的设置、项目数据、诊断模块、命令和 MCP 工具在 [product/mod.rs](src-tauri/src/product/mod.rs) 登记，前端的页面、设置卡片、命令表和文案在 `src/product/` 登记，框架文件不用改。
+- [跟进模板更新](docs/template-sync.md)。`pnpm sync-template` 在独立分支上合并模板新版本，首次接入自动识别派生基点，产品身份文件自动回正、已删除的示例保持删除、产品改过的产品区文件保留产品版本。
 - [界面文案与多语言](docs/i18n.md)。前端文案集中在消息表，按类型化的键取词，日期与数字按当前语言格式化；业务模块登记自己的文案，`pnpm check:i18n` 拦截消息表之外新出现的中文字面量。模板只注册简体中文。
-- [前后端命令](docs/commands.md)。新增 Rust 命令后在命令表登记，前端调用的命令名、参数与返回类型由 `pnpm typecheck` 和 `pnpm check:commands` 校验。
+- [前后端命令](docs/commands.md)。新增 Rust 命令后在产品入口和产品命令表登记，前端调用的命令名、参数与返回类型由 `pnpm typecheck` 和 `pnpm check:commands` 校验。
 - [应用设置与迁移](docs/settings.md)。业务模块注册自己的类型化设置：应用级设置保存在本机，项目级设置保存在项目内并随项目复制、导出和导入；旧版本逐级迁移，损坏时只恢复受影响的模块并保留备份。
-- [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目上下文读写随项目迁移的资源和仅限本机的数据，写法见 [example_note.rs](src-tauri/src/example_note.rs)。
-- [未保存修改、撤销重做与快捷键](docs/editing.md)。编辑类模块登记未保存的修改，关窗、切换或删除当前项目、安装更新、离开页面前统一询问保存；提供按项目隔离的撤销栈和集中注册的快捷键，写法见 [ExamplePage.tsx](src/pages/ExamplePage.tsx) 的项目备注。
-- [后台任务](docs/tasks.md)。长任务绑定启动时的项目，报告进度并支持取消，标题栏统一显示，写法见 [example_note.rs](src-tauri/src/example_note.rs) 的示例报告。
+- [项目管理与迁移](docs/projects.md)。导入、复制均创建新 ID，业务模块通过项目上下文读写随项目迁移的资源和仅限本机的数据，写法见 [example_note.rs](src-tauri/src/product/example_note.rs)。
+- [未保存修改、撤销重做与快捷键](docs/editing.md)。编辑类模块登记未保存的修改，关窗、切换或删除当前项目、安装更新、离开页面前统一询问保存；提供按项目隔离的撤销栈和集中注册的快捷键，写法见 [ExamplePage.tsx](src/product/ExamplePage.tsx) 的项目备注。
+- [后台任务](docs/tasks.md)。长任务绑定启动时的项目，报告进度并支持取消，标题栏统一显示，写法见 [example_note.rs](src-tauri/src/product/example_note.rs) 的示例报告。
 - [软件授权](docs/licensing.md)。配置外部 Grantmint 服务后可激活和续期，授权状态通过非阻塞提示呈现。
 - [本机 MCP](docs/mcp.md)。默认关闭，设置页可启停和设置端口。空模板的工具清单为空。
-- [在线更新](docs/updating.md)。更新由产品配置，后台检查，用户决定何时安装。
-- [崩溃记录与诊断包](docs/diagnostics.md)。Rust panic 与前端错误写入日志，现场可导出诊断包，业务模块可注册追加自己的诊断内容。派生产品在 [diagnostics.json](src-tauri/diagnostics.json) 配置接收服务后，用户确认内容即可把诊断包直接发给技术支持，并可选择异常退出后自动发送；默认关闭。
-- [发版](docs/releasing.md)。推送 `v*` tag 后构建签名安装包、`latest.json` 并创建草稿 Release；`pnpm set-version` 统一修改版本号。
+- [在线更新](docs/updating.md)。更新由产品配置，后台检查，用户决定何时安装；“关于”页可在正式版与测试版通道之间切换，发布方撤回坏版本时提示回退。
+- [崩溃记录与诊断包](docs/diagnostics.md)。Rust panic、前端错误与 WebView 进程故障写入日志，界面进程崩溃时自动恢复或询问用户，现场可导出诊断包，业务模块可注册追加自己的诊断内容。派生产品在 [diagnostics.json](src-tauri/diagnostics.json) 配置接收服务后，用户确认内容即可把诊断包直接发给技术支持，并可选择异常退出后自动发送；默认关闭。
+- [发版](docs/releasing.md)。推送 `v*` tag 后构建签名安装包、`latest.json` 与更新日志并创建草稿 Release，发布后维护测试通道清单；发版相关文件变化的 PR 自动用一次性密钥演练整条流水线。`pnpm set-version` 统一修改版本号，`pnpm changelog` 按合入的 PR 生成 `CHANGELOG.md`，`scripts/release.mjs rollback` 生成坏版本的回退清单。
 
 文本日志按本地日期或 10 MiB 分卷，Rust panic 和前端未处理的错误也写入其中。在“关于”中可用系统默认编辑器打开当前文件，或导出包含日志、应用信息和设置的诊断包（不含授权凭据和项目内容），配置了回传时也可经确认后直接发送。[runtime.json](src-tauri/runtime.json) 控制归档保留天数，默认 180，范围 1–365。
 
-[框架契约](docs/framework-proposal.md) · [依赖版本](docs/dependencies.md)
+[框架契约](docs/framework-proposal.md) · [依赖与版本](docs/dependencies.md)

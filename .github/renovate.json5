@@ -1,0 +1,115 @@
+// 依赖自动更新。分组、频率与处理流程见 docs/dependencies.md。
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:recommended"],
+  timezone: "Asia/Shanghai",
+  schedule: ["* 2-8 * * 1"],
+  prConcurrentLimit: 6,
+  prHourlyLimit: 3,
+  minimumReleaseAge: "3 days",
+  internalChecksFilter: "strict",
+  labels: ["dependencies"],
+  dependencyDashboard: {
+    enabled: true,
+    title: "依赖更新总览",
+  },
+  rebaseWhen: "conflicted",
+  lockFileMaintenance: {
+    enabled: true,
+    schedule: ["* 2-8 1 * *"],
+  },
+  vulnerabilityAlerts: {
+    enabled: true,
+    labels: ["dependencies", "security"],
+    schedule: ["at any time"],
+    minimumReleaseAge: null,
+  },
+  osvVulnerabilityAlerts: true,
+  customManagers: [
+    {
+      customType: "regex",
+      description: "工作流中安装的 pnpm 与 packageManager 同步",
+      managerFilePatterns: ["/^\\.github/workflows/.+\\.ya?ml$/"],
+      matchStrings: ["\\bpnpm@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      depNameTemplate: "pnpm",
+      datasourceTemplate: "npm",
+    },
+  ],
+  packageRules: [
+    {
+      matchManagers: ["npm"],
+      rangeStrategy: "pin",
+    },
+    {
+      matchManagers: ["cargo"],
+      rangeStrategy: "update-lockfile",
+    },
+    {
+      matchDepTypes: ["engines"],
+      enabled: false,
+    },
+    {
+      description: "发布包与 Git 修订依赖手工升级",
+      matchDepNames: ["qing-steel", "grantmint-offline"],
+      enabled: false,
+    },
+    {
+      groupName: "npm 次要与补丁更新",
+      groupSlug: "npm-minor-patch",
+      matchManagers: ["npm"],
+      matchUpdateTypes: ["minor", "patch"],
+      matchCurrentVersion: "!/^0\\./",
+    },
+    {
+      groupName: "Cargo 补丁更新",
+      groupSlug: "cargo-patch",
+      matchManagers: ["cargo"],
+      matchUpdateTypes: ["patch"],
+    },
+    {
+      groupName: "Cargo 次要更新",
+      groupSlug: "cargo-minor",
+      matchManagers: ["cargo"],
+      matchUpdateTypes: ["minor"],
+      matchCurrentVersion: "!/^=?0\\./",
+    },
+    {
+      groupName: "GitHub Actions",
+      groupSlug: "github-actions",
+      matchManagers: ["github-actions"],
+    },
+    {
+      groupName: "工具链",
+      groupSlug: "toolchain",
+      matchDepNames: ["pnpm", "node", "rust", "cargo-deny"],
+    },
+    {
+      matchManagers: ["nodenv"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
+    {
+      groupName: "Tauri",
+      groupSlug: "tauri",
+      matchPackageNames: [
+        "@tauri-apps/**",
+        "tauri",
+        "tauri-build",
+        "tauri-plugin-*",
+      ],
+      minimumReleaseAge: "5 days",
+    },
+    {
+      groupName: "TypeScript 与 ESLint",
+      groupSlug: "typescript-eslint",
+      matchDepNames: [
+        "@typescript/native",
+        "typescript",
+        "typescript-eslint",
+        "eslint",
+        "@eslint/js",
+      ],
+      matchUpdateTypes: ["major"],
+    },
+  ],
+}

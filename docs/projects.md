@@ -47,7 +47,7 @@
 
 上下文绑定取得时的项目编号，切换项目后仍指向原项目。跟随界面的读取使用 `current()`；保存、导出和后台任务记下开始时的编号，之后一直用 `context(id)`。项目删除后，已取得的上下文返回错误，不会重建目录。
 
-[example_note.rs](../src-tauri/src/example_note.rs) 是可照抄的最小模块：备注正文写入 `portable/example-note/note.txt`，本机保存时间写入 `local/example-note/saved-at.txt`。
+[example_note.rs](../src-tauri/src/product/example_note.rs) 是可照抄的最小模块：备注正文写入 `portable/example-note/note.txt`，本机保存时间写入 `local/example-note/saved-at.txt`。
 
 ```rust
 const MODULE: &str = "example-note";
@@ -72,7 +72,7 @@ pub fn example_note_write(
 }
 ```
 
-命令在 [main.rs](../src-tauri/src/main.rs) 的 `generate_handler!` 中显式注册。读取命令 `example_note_read` 跟随当前项目并返回所属的 `projectId`，页面 [ExamplePage.tsx](../src/pages/ExamplePage.tsx) 保存时把该编号原样传回，因此保存途中切换项目也不会写错项目。模块测试用 `Projects::create_for_test` 在临时目录建立项目。同一文件中的示例报告演示后台任务，见[后台任务](tasks.md#示例)。派生产品删除示例时，移除该文件、`main.rs` 中的三条 `example_` 命令和 `.module::<example_note::NoteData>()` 注册、命令表中对应的条目，以及示例页中的备注和报告卡片。
+命令在产品入口 [product/mod.rs](../src-tauri/src/product/mod.rs) 的 `commands![...]` 中显式登记，见[前后端命令](commands.md)。读取命令 `example_note_read` 跟随当前项目并返回所属的 `projectId`，页面 [ExamplePage.tsx](../src/product/ExamplePage.tsx) 保存时把该编号原样传回，因此保存途中切换项目也不会写错项目。模块测试用 `Projects::create_for_test` 在临时目录建立项目。同一文件中的示例报告演示后台任务，见[后台任务](tasks.md#示例)。派生产品删除示例时只改产品区：移除该文件，以及 `product/mod.rs` 中的 `mod example_note;`、三条 `example_` 命令、`.module::<example_note::NoteData>()` 与诊断模块注册，`product/commands.ts` 中对应的条目，和示例页中的备注和报告卡片。
 
 ## 格式版本与迁移
 
@@ -125,12 +125,12 @@ fn note_to_markdown(dirs: &ModuleDirs) -> Result<(), String> {
 }
 ```
 
-在 [main.rs](../src-tauri/src/main.rs) 打开项目资料时注册。模块名使用小写字母、数字和连字符，最长 64 字符，无效或重复时阻止启动。[example_note.rs](../src-tauri/src/example_note.rs) 的 `NoteData` 演示注册，迁移链为空。
+在 [product/mod.rs](../src-tauri/src/product/mod.rs) 的 `projects` 中注册，框架打开项目资料时调用它。模块名使用小写字母、数字和连字符，最长 64 字符，无效或重复时阻止启动。[example_note.rs](../src-tauri/src/product/example_note.rs) 的 `NoteData` 演示注册，迁移链为空。
 
 ```rust
-let projects = projects::Registry::default()
-    .module::<example_note::NoteData>()
-    .open(&root)?;
+pub fn projects(registry: projects::Registry) -> projects::Registry {
+    registry.module::<example_note::NoteData>()
+}
 ```
 
 迁移函数收到的 `ModuleDirs` 中，`portable()` 和 `local()` 是该模块 `portable/<模块名>/` 与 `local/<模块名>/` 的暂存副本，函数直接改写其中的文件。复制和导入得到的项目没有 `local/` 数据，函数须容许文件不存在。版本记录由框架维护，迁移函数看不到 `.version.json`。
@@ -171,7 +171,7 @@ let projects = projects::Registry::default()
 
 ## 当前项目与变化通知
 
-Rust 模块从 `Projects` 得知当前项目。桌面入口在 [main.rs](../src-tauri/src/main.rs) 的 `setup` 中打开项目资料，命令和其他模块可用 `app.state::<Projects>()` 取得同一份句柄。
+Rust 模块从 `Projects` 得知当前项目。框架在 [main.rs](../src-tauri/src/main.rs) 的 `setup` 中打开项目资料，命令和其他模块可用 `app.state::<Projects>()` 取得同一份句柄；产品入口的 `diagnostics`、`setup` 被调用时它已登记。
 
 - `current()` 返回当前项目的编号和名称，未选择项目时为空。
 - `subscribe()` 返回变化通知的接收端。每条通知包含变化前后的项目编号和名称，任一侧可为空。

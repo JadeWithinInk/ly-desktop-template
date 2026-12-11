@@ -1,7 +1,6 @@
 import type {
   AppInfo,
   License,
-  ExampleNote,
   Mcp,
   ModuleName,
   ModuleSettings,
@@ -9,18 +8,25 @@ import type {
   ProjectModuleName,
   ProjectModuleSettings,
   Projects,
+  RecoveryNotice,
   Settings,
   Tasks,
   Theme,
   Update,
+  UpdateChannel,
   UploadStatus,
   UpdateProgress,
 } from "./desktop";
+import type { ProductCommands } from "./product/commands";
 
-export type Commands = {
+type Disjoint<F, P extends { [K in keyof F & keyof P]: never }> = F & P;
+export type Commands = Disjoint<FrameworkCommands, ProductCommands>;
+
+export type FrameworkCommands = {
   app_info: { result: AppInfo };
   get_settings: { result: Settings };
   set_theme: { args: { theme: Theme }; result: Settings };
+  set_update_channel: { args: { channel: UpdateChannel }; result: Settings };
   module_settings_get: {
     args: { module: ModuleName };
     result: ModuleSettings<unknown>;
@@ -69,12 +75,6 @@ export type Commands = {
     result: License;
   };
   license_sync: { result: License };
-  example_note_read: { result: ExampleNote | null };
-  example_note_write: {
-    args: { projectId: string; text: string };
-    result: ExampleNote;
-  };
-  example_report_start: { args: { projectId: string }; result: number };
   tasks_list: { result: Tasks };
   tasks_cancel: { args: { id: number }; result: Tasks };
   tasks_clear: { result: Tasks };
@@ -84,6 +84,8 @@ export type Commands = {
     args: { request: number; proceed: boolean };
     result: null;
   };
+  webview_heartbeat: { args: { visible: boolean }; result: null };
+  webview_recovery_take: { result: RecoveryNotice | null };
   projects_list: { result: Projects };
   projects_create: {
     args: { name: string; description: string };
